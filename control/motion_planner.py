@@ -13,9 +13,9 @@ from typing import Optional
 
 import numpy as np
 
-from control import motion_command as mc
 from control.safety import Severity, UNREACHABLE
 from robot.kinematics import Kinematics, NumericalIKSolver
+from control.motion_command import CARTESIAN, DIRECTIONS, GRIPPER, HOLD, HOME, JOINT, JOINT_TARGET, MOVE_TO, MotionCommand, STOP
 
 
 @dataclass
@@ -55,18 +55,18 @@ class MotionPlanner:
         self._mode, self._m = None, {}
 
     # ------------------------------------------------------------------ command intake
-    def handle(self, cmd: mc.MotionCommand, q_cmd, gripper_cmd: float) -> PlanOutput:
+    def handle(self, cmd: MotionCommand, q_cmd, gripper_cmd: float) -> PlanOutput:
         out = PlanOutput()
         q_cmd = np.asarray(q_cmd, dtype=float)[:5]
         ct = cmd.command_type
 
-        if ct == mc.CARTESIAN:
+        if ct == CARTESIAN:
             self._start_cartesian(cmd, q_cmd, out)
-        elif ct == mc.JOINT:
+        elif ct == JOINT:
             self._start_jog(cmd)
-        elif ct == mc.MOVE_TO:
+        elif ct == MOVE_TO:
             self._start_move_to(cmd, q_cmd, out)
-        elif ct == mc.JOINT_TARGET:
+        elif ct == JOINT_TARGET:
             self.cancel()
             tgt = np.array(cmd.target, dtype=float)
             if cmd.joint is not None:
@@ -80,7 +80,7 @@ class MotionPlanner:
                 out.joint_targets = tgt[:5]
                 if len(tgt) > 5:
                     out.gripper = self._angle_to_opening(tgt[5])
-        elif ct == mc.GRIPPER:
+        elif ct == GRIPPER:
             d = cmd.direction
             if d == "OPEN":
                 out.gripper = 1.0
@@ -90,13 +90,13 @@ class MotionPlanner:
                 out.gripper = 0.0 if gripper_cmd > 0.5 else 1.0
             elif d in ("SET", "PARTIAL_OPEN") and cmd.target:
                 out.gripper = float(np.clip(cmd.target[0], 0.0, 1.0))
-        elif ct == mc.HOME:
+        elif ct == HOME:
             self.cancel()
             out.joint_targets = self.home_angles.copy()
             out.gripper = self.home_gripper
-        elif ct == mc.HOLD:
+        elif ct == HOLD:
             self.cancel()
-        elif ct == mc.STOP:
+        elif ct == STOP:
             self.cancel()
             out.stop_now = True
         return out
@@ -109,10 +109,10 @@ class MotionPlanner:
         return self.t + (cmd.duration if cmd.duration is not None else self.command_timeout)
 
     def _start_cartesian(self, cmd, q_cmd, out: PlanOutput) -> None:
-        if cmd.direction not in mc.DIRECTIONS:
+        if cmd.direction not in DIRECTIONS:
             out.event(UNREACHABLE, f"Unknown direction '{cmd.direction}'")
             return
-        d = np.array(mc.DIRECTIONS[cmd.direction])
+        d = np.array(DIRECTIONS[cmd.direction])
         same = (self._mode == "velocity" and np.allclose(self._m["dir"], d) and cmd.is_continuous
                 and self._m["remaining"] is None)
         if same:                                   # refresh keep-alive, keep integrating the same target

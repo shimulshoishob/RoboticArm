@@ -14,10 +14,10 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Callable, Optional
 
-from config import emg_config as cfg
-from control import motion_command as mc
 from emg.gesture_mapper import GestureMapper, GestureSmoother, normalize_gesture
 from utils.logger import LatencyTracker, get_logger
+from config.emg_config import EMG_CONFIDENCE_THRESHOLD, EMG_POLL_HZ, EMG_SPEED_M_S, FIST_CLOSE_TOGGLES, SMOOTHING_MIN_AGREEMENT, SMOOTHING_WINDOW
+from control.motion_command import MotionCommand
 
 log = get_logger("emg")
 
@@ -66,12 +66,12 @@ class CallbackEMGSource(EMGSource):
 
 
 class EMGController:
-    def __init__(self, source: EMGSource | None = None, sink: Callable[[mc.MotionCommand], bool] | None = None,
+    def __init__(self, source: EMGSource | None = None, sink: Callable[[MotionCommand], bool] | None = None,
                  status_callback: Callable[[str, float | None], None] | None = None,
-                 confidence_threshold: float = cfg.EMG_CONFIDENCE_THRESHOLD,
-                 window: int = cfg.SMOOTHING_WINDOW, min_agreement: float = cfg.SMOOTHING_MIN_AGREEMENT,
-                 speed: float = cfg.EMG_SPEED_M_S, poll_hz: float = cfg.EMG_POLL_HZ,
-                 fist_toggles: bool = cfg.FIST_CLOSE_TOGGLES, latency: LatencyTracker | None = None):
+                 confidence_threshold: float = EMG_CONFIDENCE_THRESHOLD,
+                 window: int = SMOOTHING_WINDOW, min_agreement: float = SMOOTHING_MIN_AGREEMENT,
+                 speed: float = EMG_SPEED_M_S, poll_hz: float = EMG_POLL_HZ,
+                 fist_toggles: bool = FIST_CLOSE_TOGGLES, latency: LatencyTracker | None = None):
         self.source = source
         self.sink = sink
         self.status_callback = status_callback
@@ -81,7 +81,7 @@ class EMGController:
         self.latency = latency or LatencyTracker()
         self.last_prediction: GesturePrediction | None = None
         self.last_smoothed = "rest"
-        self.last_command: mc.MotionCommand | None = None
+        self.last_command: MotionCommand | None = None
         self.connected = False
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
@@ -107,7 +107,7 @@ class EMGController:
             return None
         return raw if isinstance(raw, GesturePrediction) else GesturePrediction.from_dict(raw)
 
-    def process_gesture(self, gesture: str, confidence: float = 1.0, timestamp: float | None = None) -> mc.MotionCommand:
+    def process_gesture(self, gesture: str, confidence: float = 1.0, timestamp: float | None = None) -> MotionCommand:
         """One prediction in -> one MotionCommand out (and submitted to the sink, if any)."""
         t0 = time.perf_counter()
         try:
@@ -132,7 +132,7 @@ class EMGController:
             self.sink(cmd)
         return cmd
 
-    def process_prediction(self, pred: GesturePrediction | dict) -> mc.MotionCommand:
+    def process_prediction(self, pred: GesturePrediction | dict) -> MotionCommand:
         if isinstance(pred, dict):
             pred = GesturePrediction.from_dict(pred)
         return self.process_gesture(pred.gesture, pred.confidence, pred.timestamp)

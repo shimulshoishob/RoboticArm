@@ -149,3 +149,8 @@ def matrix_to_quat(R: np.ndarray) -> tuple[float, float, float, float]:
     q[k] = (R[k, i] + R[i, k]) / sq
     q[3] = (R[k, j] - R[j, k]) / sq
     return tuple(q)
+
+
+def cross3(a, b) -> np.ndarray:
+    """3-vector cross product; np.cross costs ~20x more than this on such tiny inputs."""
+    return np.array((a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]))

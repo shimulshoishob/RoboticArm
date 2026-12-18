@@ -126,11 +126,12 @@ def run_smoother(seq, window=5, **kw):
     return [s.update(g, 0.95) for g in seq]
 
 
-def test_stable_majority_survives_single_glitch():
-    out = run_smoother(["left"] * 4 + ["rest"])
-    assert out[-1] == "left"
+def test_single_glitch_stops_immediately_then_restarts():
+    # debounce (not majority vote): any REST / different gesture stops at once, a new start needs `window` in a row
+    out = run_smoother(["left"] * 5 + ["rest"] + ["left"] * 5)
+    assert out[4] == "left" and out[5] == "rest" and out[6] == "rest" and out[-1] == "left"
     out = run_smoother(["left"] * 4 + ["right"])
-    assert out[-1] == "left"
+    assert out[-1] == "rest"
 
 
 def test_noisy_sequence_does_not_move():
@@ -146,7 +147,7 @@ def test_noisy_sequence_does_not_move():
 
 def test_no_motion_until_window_fills():
     out = run_smoother(["left"] * 5)
-    assert out[:2] == ["rest", "rest"] and out[2:] == ["left"] * 3          # needs ceil(0.6*5)=3 votes
+    assert out[:4] == ["rest"] * 4 and out[4] == "left"                       # needs `window` identical predictions in a row
 
 
 def test_window_size_configurable():

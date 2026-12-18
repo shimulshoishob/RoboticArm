@@ -6,7 +6,6 @@ which is what a future HardwareRobotController will use.
 """
 from __future__ import annotations
 
-import math
 
 from config.robot_config import JointLimit, ServoConfig
 

@@ -6,9 +6,10 @@ GESTURES = ("left", "right", "up", "down", "fist_close", "rest")
 # Predictions below this confidence are replaced by REST before smoothing.
 EMG_CONFIDENCE_THRESHOLD = 0.75
 
-# Sliding-window majority vote.
-SMOOTHING_WINDOW = 5            # number of recent predictions considered
-SMOOTHING_MIN_AGREEMENT = 0.6   # fraction of the window the winner needs, else REST
+# Quick start, instant stop: a motion starts after this many AGREEING confident predictions in a row;
+# a single REST / low-confidence / different prediction stops it at once (no majority vote to wait out).
+SMOOTHING_WINDOW = 2            # agreeing predictions needed to START a motion (1 = no debounce)
+SMOOTHING_MIN_AGREEMENT = 1.0   # kept for API compatibility; agreement must be unanimous (consecutive)
 
 # Cartesian jog performed while a direction gesture is held.
 EMG_SPEED_M_S = 0.040           # 40 mm/s

@@ -18,7 +18,6 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from config.robot_config import RobotConfig, default_config
-from control import motion_command as mc
 from control.motion_planner import MotionPlanner, PlanOutput
 from control.safety import (COLLISION, CONTACT, ESTOP, JOINT_LIMIT, UNREACHABLE, SafetyMonitor, SafetyStatus,
                             Severity)
@@ -26,6 +25,7 @@ from robot.robot_arm import RobotArm
 from simulation.collision import CollisionChecker
 from simulation.physics import KinematicBackend, PhysicsBackend
 from utils.logger import LatencyTracker, SessionLogger, get_logger
+from control.motion_command import MotionCommand, RESET
 
 log = get_logger("controller")
 
@@ -64,7 +64,7 @@ class RobotController(ABC):
     def home(self, wait: bool = False) -> None: ...
 
     @abstractmethod
-    def submit(self, command: mc.MotionCommand) -> bool: ...
+    def submit(self, command: MotionCommand) -> bool: ...
 
     @abstractmethod
     def snapshot(self): ...
@@ -115,8 +115,8 @@ class SimulatedRobotController(RobotController):
         self.sim_time = 0.0
         self.estopped = False
         self.rejected_commands = 0
-        self.current_command: mc.MotionCommand | None = None
-        self._awaiting_target: mc.MotionCommand | None = None
+        self.current_command: MotionCommand | None = None
+        self._awaiting_target: MotionCommand | None = None
         self._gesture, self._confidence = "-", None
         self._collision_text, self._collision_t = "NONE", -1e9
         self._actual_q = self.arm.joint_angles[:5].copy()
@@ -155,20 +155,20 @@ class SimulatedRobotController(RobotController):
         self._gesture, self._confidence = gesture, confidence
 
     # ------------------------------------------------------------------ command intake (thread-safe)
-    def submit(self, command: mc.MotionCommand) -> bool:
+    def submit(self, command: MotionCommand) -> bool:
         """Queue a command for the next control step. Returns False if rejected (e-stop/fault)."""
-        if command.command_type in (mc.ESTOP,):
+        if command.command_type in (ESTOP,):
             self.emergency_stop()                       # never wait for the next tick
             return True
-        if self.blocked and command.command_type != mc.RESET:
+        if self.blocked and command.command_type != RESET:
             self.rejected_commands += 1
             return False
         with self._lock:
             self._pending.append(command)
         return True
 
-    def _process(self, cmd: mc.MotionCommand) -> None:
-        if cmd.command_type == mc.RESET:
+    def _process(self, cmd: MotionCommand) -> None:
+        if cmd.command_type == RESET:
             self.reset()
             return
         if self.blocked:
@@ -301,12 +301,12 @@ class SimulatedRobotController(RobotController):
 
     # ------------------------------------------------------------------ RobotController API
     def move_joint(self, joint_id: int, angle: float, wait: bool = False) -> None:
-        self.submit(mc.MotionCommand.joint_target(angle, joint=joint_id, source="api"))
+        self.submit(MotionCommand.joint_target(angle, joint=joint_id, source="api"))
         if wait:
             self.wait_until_settled()
 
     def move_joints(self, angles, wait: bool = False) -> None:
-        self.submit(mc.MotionCommand.joint_target(angles, source="api"))
+        self.submit(MotionCommand.joint_target(angles, source="api"))
         if wait:
             self.wait_until_settled()
 
@@ -320,13 +320,13 @@ class SimulatedRobotController(RobotController):
                 self.safety.report(self.sim_time, UNREACHABLE, res.message)
                 log.warning(res.message)
                 return False
-        ok = self.submit(mc.MotionCommand.move_to(position, speed, orientation, tool_pitch, source="api"))
+        ok = self.submit(MotionCommand.move_to(position, speed, orientation, tool_pitch, source="api"))
         if ok and wait:
             self.wait_until_settled()
         return ok
 
     def set_gripper_position(self, value: float, wait: bool = False) -> None:
-        self.submit(mc.MotionCommand.gripper("SET", value, source="api"))
+        self.submit(MotionCommand.gripper("SET", value, source="api"))
         if wait:
             self.wait_until_settled()
 
@@ -337,7 +337,7 @@ class SimulatedRobotController(RobotController):
         self.set_gripper_position(0.0, wait)
 
     def home(self, wait: bool = False) -> None:
-        self.submit(mc.MotionCommand.home(source="api"))
+        self.submit(MotionCommand.home(source="api"))
         if wait:
             self.wait_until_settled()
 

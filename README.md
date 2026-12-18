@@ -513,7 +513,6 @@ python -m pytest
 ```
 RoboticArm/
 ├── main.py                     # Entry point: the whole simulator + EMG dashboard in one file (MuJoCo)
-├── runtime.py                  # Runtime for the older modular PyBullet version (not used by main.py)
 ├── requirements.txt            # Python package dependencies
 ├── config/
 │   ├── robot_config.py         # Robot geometry, joints, link dataclasses
@@ -540,14 +539,12 @@ RoboticArm/
 │   ├── servo.py                # Velocity/acceleration-limited servo model
 │   └── gripper.py              # Parallel finger gripper actuation
 ├── simulation/
-│   ├── physics.py              # PyBullet & pure-NumPy physics backends
+│   ├── physics.py              # Backend interface & pure-NumPy kinematic backend (MuJoCo is in main.py)
 │   ├── collision.py            # Capsule-based analytical collision detection
 │   ├── objects.py              # Dynamic world objects (table, target cubes)
 │   └── urdf.py                 # Dynamic URDF generator
 ├── ui/
-│   ├── gui.py                  # PyBullet 3D GUI process (sliders & buttons)
-│   ├── controls.py             # Keyboard input mapping
-│   └── viewer_link.py          # IPC state synchronization bridge
+│   └── controls.py             # Keyboard input mapping
 ├── utils/
 │   ├── logger.py               # CSV telemetry logger & LatencyTracker
 │   └── math_utils.py           # SO(3)/SE(3) transforms, quaternions, RPY
@@ -560,11 +557,7 @@ RoboticArm/
 
 <details>
 <summary><b>Q1: Do I need PyBullet?</b></summary>
-No. `main.py` uses MuJoCo (`pip install mujoco`). PyBullet is only used by the older modular code in `simulation/`, `ui/gui.py` and `examples/`, and those tests are skipped when it is not installed. If you want it anyway on macOS and the build fails with a zlib `fdopen` error:
-
-```bash
-CFLAGS="-Dfdopen=fdopen -Wno-error" CXXFLAGS="-Dfdopen=fdopen -Wno-error" pip install pybullet
-```
+No. PyBullet is no longer used. The 3D physics runs on MuJoCo (`pip install mujoco`); without it the arm runs on the pure-NumPy kinematic backend (no 3D view).
 </details>
 
 <details>

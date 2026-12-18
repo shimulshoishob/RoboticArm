@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from typing import Callable
 
-from control import motion_command as mc
 from emg.mock_emg import KEY_TO_GESTURE, KeyboardEMGSource
+from control.motion_command import CARTESIAN, ESTOP, MotionCommand, RESET
 
 # key -> (joint id, sign).  Q/A J1, W/S J2, E/D J3, R/F J4, T/G J5, Y/H gripper (J6)
 JOINT_KEYS = {
@@ -29,29 +29,38 @@ KEYBOARD (emg mode, mock gestures)
 
 
 class KeyboardController:
-    def __init__(self, sink: Callable[[mc.MotionCommand], bool], mode: str = "manual",
-                 emg_source: KeyboardEMGSource | None = None):
+    def __init__(self, sink: Callable[[MotionCommand], bool], mode: str = "manual",
+                 emg_source: KeyboardEMGSource | None = None, demo: Callable[[], None] | None = None):
         self.sink = sink
         self.mode = mode
         self.emg_source = emg_source
+        self.demo = demo
         self._active: str | None = None
 
     def update(self, held: set, triggered: set) -> None:
         # --- system keys (always available), edge-triggered
         if "esc" in triggered:
-            self.sink(mc.MotionCommand(mc.ESTOP, source="keyboard"))
+            self.sink(MotionCommand(ESTOP, source="keyboard"))
         if "x" in triggered:
-            self.sink(mc.MotionCommand(mc.RESET, source="keyboard"))
-        if "z" in triggered and self.mode == "manual":
-            self.sink(mc.MotionCommand.home(source="keyboard"))
+            self.sink(MotionCommand(RESET, source="keyboard"))
+        if "z" in triggered and self.mode != "emg":
+            self.sink(MotionCommand.home(source="keyboard"))
+        if "p" in triggered and self.demo is not None:
+            self.demo()
+        if " " in triggered:
+            self.sink(MotionCommand.stop(source="keyboard"))
+        if "o" in triggered:
+            self.sink(MotionCommand.gripper("OPEN", source="keyboard"))
+        if "c" in triggered:
+            self.sink(MotionCommand.gripper("CLOSE", source="keyboard"))
 
+        if self.emg_source is not None:                       # modes "emg" and "full": keys 0-5 = mock gestures
+            digits = [k for k in KEY_TO_GESTURE if k in held]
+            if digits:
+                self.emg_source.set_gesture(KEY_TO_GESTURE[digits[-1]])
+            else:
+                self.emg_source.release()
         if self.mode == "emg":
-            if self.emg_source is not None:
-                digits = [k for k in KEY_TO_GESTURE if k in held]
-                if digits:
-                    self.emg_source.set_gesture(KEY_TO_GESTURE[digits[-1]])
-                else:
-                    self.emg_source.release()
             return
 
         # --- manual jogging: pick one active key
@@ -61,14 +70,14 @@ class KeyboardController:
         k = self._active
         if k is None:
             if self._was_jogging:
-                self.sink(mc.MotionCommand.hold(source="keyboard"))
+                self.sink(MotionCommand.hold(source="keyboard"))
             self._was_jogging = False
             return
         self._was_jogging = True
         if k in JOINT_KEYS:
             j, s = JOINT_KEYS[k]
-            self.sink(mc.MotionCommand.joint_jog(j, s, source="keyboard"))
+            self.sink(MotionCommand.joint_jog(j, s, source="keyboard"))
         else:
-            self.sink(mc.MotionCommand(mc.CARTESIAN, CARTESIAN_KEYS[k], source="keyboard"))
+            self.sink(MotionCommand(CARTESIAN, CARTESIAN_KEYS[k], source="keyboard"))
 
     _was_jogging = False

@@ -13,13 +13,12 @@ from __future__ import annotations
 import math
 from abc import ABC, abstractmethod
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 
 from config.robot_config import GRAVITY, RobotConfig
-from utils.math_utils import (matrix_to_rpy, rotation_error, rotation_transform,
-                              rpy_to_matrix, translation, wrap_angle)
+from utils.math_utils import cross3, matrix_to_rpy, rotation_error, rpy_to_matrix, translation, wrap_angle
 
 N_POSE_JOINTS = 5
 
@@ -45,17 +44,46 @@ class Kinematics:
             a = np.asarray(config.joints[i].axis, dtype=float)
             self._axes.append(a / np.linalg.norm(a))
         self._tcp = translation(0, 0, config.tcp_offset)
+        # Fast-FK precomputation: Trans(offset) @ Rot(axis, q) == [[R, offset], [0, 1]] with
+        # R = I + sin(q) K + (1 - cos(q)) K^2 (Rodrigues; K = skew(axis)).
+        self._skew, self._skew2, self._A = [], [], []
+        for i in range(N_POSE_JOINTS):
+            x, y, z = self._axes[i]
+            K = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
+            A = np.eye(4)
+            A[:3, 3] = self._offsets[i]
+            self._skew.append(K)
+            self._skew2.append(K @ K)
+            self._A.append(A)
+        self._eye3 = np.eye(3)
+        self._frames_cache: dict = {}
         self.lower = np.array([j.limit.min_angle for j in config.joints[:N_POSE_JOINTS]])
         self.upper = np.array([j.limit.max_angle for j in config.joints[:N_POSE_JOINTS]])
 
     # ------------------------------------------------------------------ FK
     def frames(self, q) -> list:
-        """[T_base, T_1, ..., T_5]; T_i is the frame of link i (origin on joint i axis)."""
+        """[T_base, T_1, ..., T_5]; T_i is the frame of link i (origin on joint i axis).
+
+        The returned matrices are shared through a small cache (the control step asks for the same pose
+        several times: safety torques, collision check, logging): treat them as READ-ONLY.
+        """
+        q = np.ascontiguousarray(q[:N_POSE_JOINTS], dtype=float)
+        key = q.tobytes()
+        cache = self._frames_cache
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
         T = np.eye(4)
         out = [T]
         for i in range(N_POSE_JOINTS):
-            T = T @ translation(*self._offsets[i]) @ rotation_transform(self._axes[i], q[i])
+            qi = float(q[i])
+            A = self._A[i].copy()          # fresh array: never mutate shared state (thread safety)
+            A[:3, :3] = self._eye3 + math.sin(qi) * self._skew[i] + (1.0 - math.cos(qi)) * self._skew2[i]
+            T = T @ A
             out.append(T)
+        if len(cache) >= 256:               # bounded; plain dict ops are atomic under the GIL (multi-thread safe)
+            cache.clear()
+        cache[key] = out
         return out
 
     def forward(self, q) -> np.ndarray:
@@ -87,7 +115,7 @@ class Kinematics:
         for i in range(N_POSE_JOINTS):
             T = fr[i + 1]
             a = T[:3, :3] @ self._axes[i]
-            J[:3, i] = np.cross(a, p_tcp - T[:3, 3])
+            J[:3, i] = cross3(a, p_tcp - T[:3, 3])
             J[3:, i] = a
         return J
 
@@ -110,9 +138,9 @@ class Kinematics:
             a, p = T[:3, :3] @ self._axes[i], T[:3, 3]
             t = 0.0
             for k in range(i + 1, len(links)):          # links carried by joint i+1 (child links)
-                t += a @ np.cross(coms[k] - p, links[k].mass * g)
+                t += a @ cross3(coms[k] - p, links[k].mass * g)
             if payload_kg:
-                t += a @ np.cross(tcp - p, payload_kg * g)
+                t += a @ cross3(tcp - p, payload_kg * g)
             tau[i] = abs(t)
         return tau
 
@@ -220,13 +248,25 @@ class NumericalIKSolver(IKSolver):
             e_o = np.zeros(0)
         return e_p, e_o
 
-    def _pitch_row(self, q, pitch_t, h=1e-5):
-        base = self.kin.tool_pitch(self.kin.forward(q), q[0])
+    def _pitch_row(self, q, pitch_t):
+        """d(tool_pitch)/dq, analytic. pitch = atan2(rad, z_z) with rad = -z_x sin(q1) + z_y cos(q1) and z the
+        tool axis; rotating joint i turns z at rate a_i x z (a_i = world axis of joint i). Exact, and one FK
+        pass instead of the six a finite-difference row needs."""
+        kin = self.kin
+        fr = kin.frames(q)
+        z = fr[-1][:3, 2]
+        s1, c1 = math.sin(q[0]), math.cos(q[0])
+        rad, zz = -z[0] * s1 + z[1] * c1, z[2]
+        den = rad * rad + zz * zz
         row = np.zeros(N_POSE_JOINTS)
+        if den < 1e-18:
+            return row
         for i in range(N_POSE_JOINTS):
-            qq = q.copy()
-            qq[i] += h
-            row[i] = wrap_angle(self.kin.tool_pitch(self.kin.forward(qq), qq[0]) - base) / h
+            dz = cross3(fr[i + 1][:3, :3] @ kin._axes[i], z)
+            drad = -dz[0] * s1 + dz[1] * c1
+            if i == 0:
+                drad += -z[0] * c1 - z[1] * s1
+            row[i] = (zz * drad - rad * dz[2]) / den
         return row
 
     def _run(self, q, p_t, R_t, pitch_t, mode):

@@ -6,27 +6,41 @@ from typing import Iterable, Optional
 
 import numpy as np
 
-from config import emg_config as cfg
 from emg.emg_controller import EMGSource, GesturePrediction
+from config.emg_config import GESTURES
 
 # Keyboard 1..5 / 0 -> gesture (the UI feeds key presses in via KeyboardEMGSource.set_gesture)
 KEY_TO_GESTURE = {"1": "left", "2": "right", "3": "up", "4": "down", "5": "fist_close", "0": "rest"}
 
 
 class KeyboardEMGSource(EMGSource):
-    """While a gesture key is held it streams that gesture at ``confidence``; otherwise REST."""
+    """While a gesture key is held it streams that gesture at ``confidence``; otherwise REST.
 
-    def __init__(self, confidence: float = 0.95):
+    ``quiet_when_idle``: after a key is released, send ``quiet_after`` REST samples (enough to flush the
+    smoothing window and stop the arm) and then nothing at all, so manual jogging is not cancelled by a
+    constant stream of REST -> HOLD commands.
+    """
+
+    def __init__(self, confidence: float = 0.95, quiet_when_idle: bool = False, quiet_after: int = 5):
         self.confidence = confidence
+        self.quiet_when_idle = quiet_when_idle
+        self.quiet_after = max(1, quiet_after)
         self._gesture = "rest"
+        self._rest_left = 0
 
     def set_gesture(self, gesture: str) -> None:
         self._gesture = gesture
 
     def release(self) -> None:
+        if self._gesture != "rest":
+            self._rest_left = self.quiet_after + 2
         self._gesture = "rest"
 
     def read(self) -> Optional[GesturePrediction]:
+        if self.quiet_when_idle and self._gesture == "rest":
+            if self._rest_left <= 0:
+                return None
+            self._rest_left -= 1
         return GesturePrediction(self._gesture, self.confidence, time.time())
 
 
@@ -66,7 +80,7 @@ class NoisyEMGSource(EMGSource):
             return None
         g, c = p.gesture, p.confidence
         if self.rng.random() < self.flip:
-            g = str(self.rng.choice([x for x in cfg.GESTURES if x != g]))
+            g = str(self.rng.choice([x for x in GESTURES if x != g]))
             c = float(self.rng.uniform(0.5, 0.95))
         if self.rng.random() < self.low:
             c = float(self.rng.uniform(0.3, 0.7))

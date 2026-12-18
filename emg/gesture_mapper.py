@@ -4,76 +4,79 @@ Nothing here knows about servos, IK or the simulator: the output is a MotionComm
 """
 from __future__ import annotations
 
-import math
-from collections import Counter, deque
 
-from config import emg_config as cfg
-from control import motion_command as mc
+from config.emg_config import EMG_CONFIDENCE_THRESHOLD, EMG_SPEED_M_S, FIST_CLOSE_TOGGLES, GESTURES, GESTURE_ALIASES, GESTURE_TO_COMMAND, SMOOTHING_MIN_AGREEMENT, SMOOTHING_WINDOW
+from control.motion_command import CARTESIAN, GRIPPER, HOLD, MotionCommand
 
 
 def normalize_gesture(name: str) -> str:
     g = str(name).strip().lower().replace("-", "_")
-    g = cfg.GESTURE_ALIASES.get(g, g)
-    if g not in cfg.GESTURES:
-        raise ValueError(f"unknown gesture '{name}' (expected one of {cfg.GESTURES})")
+    g = GESTURE_ALIASES.get(g, g)
+    if g not in GESTURES:
+        raise ValueError(f"unknown gesture '{name}' (expected one of {GESTURES})")
     return g
 
 
 class GestureSmoother:
-    """Confidence gate + sliding-window majority vote.
+    """Confidence gate + quick-start / instant-stop debounce.
 
-    * prediction with confidence < threshold  -> counted as REST
-    * winner needs at least ceil(min_agreement * window) votes of the last ``window`` samples,
-      otherwise the output is REST (so LEFT,RIGHT,LEFT,REST,RIGHT stays REST).
-    Until ``window`` samples have arrived the missing slots count as "no vote", so a single
-    sample can never start a motion.
+    * prediction with confidence < threshold  -> REST
+    * a motion gesture is output only after ``window`` consecutive identical confident predictions
+      (so one stray prediction can never start a motion when window >= 2)
+    * anything else - REST, low confidence, or a DIFFERENT gesture - returns REST immediately,
+      so the arm stops on the very next prediction instead of waiting for a vote to swing.
+    ``min_agreement`` is accepted for backwards compatibility and ignored.
     """
 
-    def __init__(self, window: int = cfg.SMOOTHING_WINDOW, min_agreement: float = cfg.SMOOTHING_MIN_AGREEMENT,
-                 confidence_threshold: float = cfg.EMG_CONFIDENCE_THRESHOLD):
+    def __init__(self, window: int = SMOOTHING_WINDOW, min_agreement: float = SMOOTHING_MIN_AGREEMENT,
+                 confidence_threshold: float = EMG_CONFIDENCE_THRESHOLD):
         if window < 1:
             raise ValueError("window must be >= 1")
         self.window = window
         self.min_agreement = min_agreement
         self.threshold = confidence_threshold
-        self.needed = max(1, math.ceil(min_agreement * window - 1e-9))
-        self._buf: deque = deque(maxlen=window)
+        self.needed = window
+        self._candidate = "rest"
+        self._count = 0
 
     def update(self, gesture: str, confidence: float = 1.0) -> str:
         g = normalize_gesture(gesture)
         if confidence is None or confidence < self.threshold:
             g = "rest"
-        self._buf.append(g)
-        counts = Counter(self._buf)
-        recency = {v: i for i, v in enumerate(self._buf)}          # later index = more recent
-        best, n = max(counts.items(), key=lambda kv: (kv[1], recency[kv[0]]))
-        return best if n >= self.needed else "rest"
+        if g == "rest":                                    # instant stop
+            self._candidate, self._count = "rest", 0
+            return "rest"
+        if g != self._candidate:                           # new gesture: stop now, start counting
+            self._candidate, self._count = g, 1
+        else:
+            self._count += 1
+        return g if self._count >= self.needed else "rest"
 
     def reset(self) -> None:
-        self._buf.clear()
+        self._candidate, self._count = "rest", 0
 
 
 class GestureMapper:
     """smoothed gesture -> MotionCommand (continuous Cartesian jog / gripper / hold)."""
 
-    def __init__(self, speed: float = cfg.EMG_SPEED_M_S, mapping: dict | None = None,
-                 fist_toggles: bool = cfg.FIST_CLOSE_TOGGLES):
+    def __init__(self, speed: float = EMG_SPEED_M_S, mapping: dict | None = None,
+                 fist_toggles: bool = FIST_CLOSE_TOGGLES):
         self.speed = speed
-        self.mapping = dict(mapping or cfg.GESTURE_TO_COMMAND)
+        self.mapping = dict(mapping or GESTURE_TO_COMMAND)
         self.fist_toggles = fist_toggles
         self._last = "rest"
 
-    def map(self, gesture: str, confidence: float | None = None, source: str = "emg") -> mc.MotionCommand:
+    def map(self, gesture: str, confidence: float | None = None, source: str = "emg") -> MotionCommand:
         g = normalize_gesture(gesture)
         ctype, direction = self.mapping[g]
         prev, self._last = self._last, g
         kw = dict(source=source, gesture=g, confidence=confidence)
-        if ctype == mc.CARTESIAN:
-            return mc.MotionCommand(mc.CARTESIAN, direction, magnitude=None, speed=self.speed, **kw)
-        if ctype == mc.GRIPPER:
+        if ctype == CARTESIAN:
+            return MotionCommand(CARTESIAN, direction, magnitude=None, speed=self.speed, **kw)
+        if ctype == GRIPPER:
             if self.fist_toggles:
                 if prev != g:
-                    return mc.MotionCommand(mc.GRIPPER, "TOGGLE", **kw)
-                return mc.MotionCommand(mc.HOLD, "NONE", **kw)
-            return mc.MotionCommand(mc.GRIPPER, direction, **kw)
-        return mc.MotionCommand(mc.HOLD, "NONE", **kw)
+                    return MotionCommand(GRIPPER, "TOGGLE", **kw)
+                return MotionCommand(HOLD, "NONE", **kw)
+            return MotionCommand(GRIPPER, direction, **kw)
+        return MotionCommand(HOLD, "NONE", **kw)
