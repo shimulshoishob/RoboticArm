@@ -1,4 +1,4 @@
-"""MuJoCo physics backend (single-file robotic_arm.py)."""
+"""MuJoCo physics backend (single-file main.py)."""
 import math
 import os
 import time
@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np
 import pytest
 
-import robotic_arm as ra
+import main as ra
 
 mj = pytest.mark.skipif(not ra.HAS_MUJOCO, reason="mujoco not installed")
 HZ = 240.0

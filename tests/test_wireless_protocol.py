@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np
 import pytest
 
-import robotic_arm as ra
+import main as ra
 
 KEY = "unit-test-key"
 

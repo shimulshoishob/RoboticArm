@@ -1,4 +1,4 @@
-"""EMG device layer (single-file robotic_arm.py): prediction -> arm bridge, and an offscreen dashboard run."""
+"""EMG device layer (single-file main.py): prediction -> arm bridge, and an offscreen dashboard run."""
 import os
 import time
 
@@ -7,7 +7,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np
 import pytest
 
-import robotic_arm as ra
+import main as ra
 
 
 # ---------------------------------------------------------------- default mapping

@@ -2,7 +2,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-blue.svg)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg)]()
-[![Physics](https://img.shields.io/badge/Physics-PyBullet%20%7C%20Kinematics-orange.svg)](https://pybullet.org/)
+[![Physics](https://img.shields.io/badge/Physics-MuJoCo%20%7C%20Kinematics-orange.svg)](https://mujoco.org/)
 [![Tests](https://img.shields.io/badge/Tests-70%20Passing-brightgreen.svg)]()
 [![License](https://img.shields.io/badge/License-MIT-green.svg)]()
 
@@ -10,7 +10,7 @@ A modular, real-time Python simulation and control environment for a **6-DOF des
 
 Designed with a clean, decoupled architecture:
 * **EMG gesture signals** (e.g., from a BioWave armband, ML classifier, or keyboard mock) drive the arm in 3D Cartesian space.
-* The **simulation backend** (PyBullet physics or pure-NumPy kinematics) can be seamlessly swapped for a **physical robotic arm controller** without altering the control or EMG pipelines.
+* The **simulation backend** (MuJoCo physics or pure-NumPy kinematics) can be seamlessly swapped for a **physical robotic arm controller** without altering the control or EMG pipelines.
 
 ---
 
@@ -44,7 +44,7 @@ Designed with a clean, decoupled architecture:
 * **🎯 EMG Gesture-Driven Control**: Seamlessly translates gesture predictions (`left`, `right`, `up`, `down`, `fist_close`, `rest`) into smooth Cartesian jogging and gripper actuations.
 * **🛡️ Smart Gesture Filtering**: Confidence gating ($P \ge 0.75$) and sliding-window majority voting prevent spurious trigger motions.
 * **📐 Numerical Inverse Kinematics (Damped Least Squares)**: Fast (sub-millisecond) limit-aware IK with posture constraints and automatic singularity recovery.
-* **⚡ Decoupled Multiprocess Architecture**: The 240 Hz real-time physics and motion controller runs independently of the PyBullet 3D rendering process, preventing UI lag.
+* **⚡ One Window, One File**: `main.py` holds the whole system. The real-time control loop (planner, IK, safety, MuJoCo physics) runs on its own thread, and the 3D view is rendered off-screen into the dashboard window, so no extra process or `mjpython` is needed.
 * **🛡️ Active Safety Layers**: Capsule-plane self-collision avoidance, workspace envelope clamping, torque overload monitoring, and latching emergency stop (`ESC`).
 * **📦 Portable & Hardware-Ready**: Standard SI units throughout, instant URDF export for ROS/ROS 2, and clean hardware controller abstractions.
 
@@ -88,13 +88,6 @@ source .venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
 ```
-
-> [!TIP]
-> **macOS Build Note (Python 3.13 / newer Xcode SDKs):**
-> If PyBullet compilation reports an issue with `fdopen` in `zlib`, install it with compiler compatibility flags:
-> ```bash
-> CFLAGS="-Dfdopen=fdopen -Wno-error" CXXFLAGS="-Dfdopen=fdopen -Wno-error" pip install pybullet
-> ```
 
 #### 4. Launch the 3D Simulator
 ```bash
@@ -168,71 +161,64 @@ python main.py
 
 ## 🎮 How to Run the App
 
-The main entry point is [`main.py`](file:///Users/shimulkumarshoishob/Documents/CAPSTON_PROJECT/AntiGravity_IDE/RoboticArm/main.py). You can customize execution modes via CLI arguments:
+Everything lives in one file, [`main.py`](main.py). With no arguments it opens a single window with the EMG dashboard and the MuJoCo 3D view of the arm:
 
 ```bash
-# ==============================================================================
-# 1. 3D GUI - MANUAL MODE (Default: sliders, buttons, keyboard jogging)
-# ==============================================================================
+# 1. Everything: dashboard + 3D view, manual keys/sliders AND EMG gestures (default)
 python main.py
 
-# ==============================================================================
-# 2. 3D GUI - EMG GESTURE MODE (Mock EMG driven by keys 1-5 and 0)
-# ==============================================================================
+# 2. Only EMG gestures drive the arm (no manual jogging)
 python main.py --mode emg
 
-# ==============================================================================
-# 3. 3D GUI - SCRIPTED EMG DEMO (Plays automated sequence of gestures)
-# ==============================================================================
-python main.py --mode emg --emg scripted
+# 3. Scripted EMG gesture demo
+python main.py --emg scripted
 
-# ==============================================================================
-# 4. 3D GUI - NOISY EMG SIMULATION (Injected false predictions & low confidence)
-# ==============================================================================
-python main.py --mode emg --emg noisy
+# 4. Pre-load a trained BioWave model
+python main.py --model path/to/rf_realtime_model.joblib
 
-# ==============================================================================
-# 5. HEADLESS BENCHMARK (Console telemetry only, no 3D window, high speed)
-# ==============================================================================
-python main.py --headless --fast --mode emg --emg noisy --duration 12
+# 5. Cooler / lighter 3D view on a fanless MacBook Air
+python main.py --no-shadows --gui-fps 20
 
-# ==============================================================================
-# 6. AUTONOMOUS PICK-AND-PLACE DEMO (3D Physics Grasping)
-# ==============================================================================
-python examples/example_pick_and_place.py --gui
+# 6. Console only, deterministic benchmark (no window)
+python main.py --headless --emg noisy --fast --duration 12
 
-# ==============================================================================
-# 7. EXPORT URDF MODEL (For ROS, MoveIt, or external robotics tools)
-# ==============================================================================
+# 7. Export the model for ROS / MoveIt or MuJoCo
 python main.py --export-urdf arm.urdf
-
-# ==============================================================================
-# 8. STANDALONE ALL-IN-ONE RUNNER
-# ==============================================================================
-python robotic_arm.py
+python main.py --export-mjcf arm.xml
 ```
+
+Press **P** in the window for the pick-and-place demo.
 
 ### 📋 CLI Options Reference
 
 | Flag | Values | Default | Description |
 |---|---|---|---|
-| `--mode` | `manual`, `emg` | `manual` | Primary control mode (manual keyboard/sliders vs EMG gesture feed) |
-| `--emg` | `keyboard`, `scripted`, `noisy` | `keyboard` | Mock EMG input source provider |
+| `--mode` | `full`, `manual`, `emg` | `full` | `full`: manual keys/sliders and EMG; `manual`: no EMG; `emg`: only gestures move the arm |
+| `--emg` | `keyboard`, `scripted`, `noisy` | `keyboard` | Mock EMG input source |
+| `--model` | Path to `.joblib` | None | Pre-load a trained RF model in the dashboard |
 | `--config` | Path to JSON | None | Load custom link/joint calibration overrides |
-| `--headless` | *flag* | `False` | Run without opening the 3D PyBullet GUI window |
-| `--fast` | *flag* | `False` | Execute simulation as fast as CPU permits (headless only) |
-| `--duration` | Float (seconds) | Unlimited | Automatically exit after specified duration |
-| `--no-physics` | *flag* | `False` | Run pure NumPy kinematic backend (disables PyBullet physics) |
-| `--control-hz` | Float | `240.0` | Motion controller & physics loop execution frequency (Hz) |
-| `--threshold` | Float (0.0–1.0) | `0.75` | Minimum confidence required to accept an EMG gesture |
-| `--window` | Integer | `5` | Size of sliding window for majority-vote smoothing |
-| `--no-log` | *flag* | `False` | Disable writing telemetry to `logs/session_NNN.csv` |
+| `--headless` | *flag* | `False` | No window; console telemetry |
+| `--no-dashboard` | *flag* | `False` | Console only (no window, no 3D view) |
+| `--fast` | *flag* | `False` | Headless only: simulate as fast as possible, deterministic |
+| `--duration` | Float (seconds) | Unlimited | Exit after this many seconds |
+| `--no-physics` | *flag* | `False` | Pure NumPy kinematic backend (no MuJoCo dynamics, no 3D view) |
+| `--no-objects` | *flag* | `False` | Empty scene (no table objects) |
+| `--frames` | *flag* | `False` | Start with link coordinate frames drawn |
+| `--no-shadows` | *flag* | `False` | 3D view without shadows/reflections |
+| `--gui-fps` | Float | `30` | 3D view frame rate |
+| `--view-mpix` | Float | `0.70` | Max 3D render size in megapixels |
+| `--control-hz` | Float | `120` | Control + physics loop rate (Hz) |
+| `--threshold` | Float (0.0–1.0) | `0.75` | Minimum confidence to accept an EMG gesture |
+| `--window` | Integer | `5` | Sliding window for majority-vote smoothing |
+| `--no-log` | *flag* | `False` | Do not write `logs/session_NNN.csv` |
+| `--log-dir` | Path | `./logs` | Where session logs go |
+| `--export-urdf` / `--export-mjcf` | Path | – | Write the generated model and exit |
 
 ---
 
 ## 🕹️ Interactive Controls Guide
 
-Click inside the **3D PyBullet window** to focus keyboard input:
+Click inside the **main window** (not a text box) to focus keyboard input. The full key list is in the dashboard section below; press **F1** in the app for help.
 
 ### Manual Mode Keyboard Controls
 
@@ -250,19 +236,21 @@ Click inside the **3D PyBullet window** to focus keyboard input:
 | | `E` / `D` | **J3 Elbow** | Pitch forward / backward |
 | | `R` / `F` | **J4 Wrist Pitch** | Pitch tool down / up |
 | | `T` / `G` | **J5 Wrist Roll** | Rotate tool CCW / CW |
-| | `Y` / `H` | **Gripper** | Open fingers (`Y`) / Close fingers (`H`) |
+| | `Y` / `H` | **Gripper (slow)** | Open (`Y`) / Close (`H`) while held; `O` / `C` open/close in one press |
 | **Cartesian Jogging** | `←` / `→` | **X-Axis** | Move Tool Left (−X) / Right (+X) |
 | | `↑` / `↓` | **Z-Axis** | Move Tool Up (+Z) / Down (−Z) |
 | | `I` / `K` | **Y-Axis** | Move Tool Forward (+Y) / Backward (−Y) |
 | **Safety & Reset** | `ESC` | **EMERGENCY STOP** | Instant stop (latched fault state) |
 | | `X` | **Reset** | Re-arm arm after stop or fault |
 | | `Z` | **Home** | Return arm smoothly to home position |
+| | `SPACE` | **Stop** | Stop the current motion |
+| **Demo** | `P` | **Pick & place** | Run the pick-and-place demo |
 
 ---
 
 ### EMG Gesture Mode Mock Keys
 
-When running with `--mode emg`, use the number keys to simulate real-time BioWave gesture classifications:
+In the default `full` mode or with `--mode emg`, use the number keys to simulate real-time BioWave gesture classifications:
 
 | Key | Gesture Simulated | Resulting Robot Action |
 |:---:|:---|:---|
@@ -277,7 +265,7 @@ When running with `--mode emg`, use the number keys to simulate real-time BioWav
 
 ### 3D GUI Sliders & Interactive Panel
 
-On the right side of the PyBullet window, an interactive GUI sidebar provides direct controls:
+The dashboard next to the 3D view provides direct controls:
 
 * **Joint Sliders (J1–J6)**: Drag to command explicit joint angles (degrees).
 * **Cartesian Sliders (X, Y, Z, Roll, Pitch, Yaw)**: Dial in precise coordinates in millimeters and angles in degrees.
@@ -320,13 +308,13 @@ The simulator employs a multi-tiered, thread-safe pipeline designed for high res
               ┌─────────────┴─────────────┐
               ▼                           ▼
  ┌─────────────────────────┐ ┌─────────────────────────────┐
- │ PyBullet Physics Engine │ │ Physical Arm (LewanSoul)    │
- │ (240 Hz Real-Time Loop) │ │ (Serial Bus Controller)     │
+ │ MuJoCo Physics Engine   │ │ Physical Arm (LewanSoul)    │
+ │ (120 Hz Real-Time Loop) │ │ (Serial Bus Controller)     │
  └────────────┬────────────┘ └─────────────────────────────┘
               ▼
  ┌─────────────────────────┐
- │ PyBullet 3D GUI Process │
- │ (~60 Hz GUI / Render)   │
+ │ Dashboard + 3D View     │
+ │ (Qt, ~30 FPS off-screen)│
  └─────────────────────────┘
 ```
 
@@ -335,22 +323,21 @@ The simulator employs a multi-tiered, thread-safe pipeline designed for high res
 | Unit | Rate | Thread / Process | Responsibility |
 |---|---|---|---|
 | **EMG Poller** | 50 Hz | Worker Thread | Polls EMG classifier, applies majority voting, creates `MotionCommand` |
-| **Control Loop** | 240 Hz | Main Worker Thread | Trajectory planning, IK solver, simulated servo dynamics, safety checks, CSV logging |
-| **Viewer Link** | 30 Hz | IPC Bridge Thread | Transmits robot state to GUI process, fetches slider/button commands |
-| **3D Viewer** | ~60 Hz | **Separate Process** | Handles OpenGL window rendering and PyBullet user events without blocking physics |
+| **Control Loop** | 120 Hz | Worker Thread | Trajectory planning, IK solver, MuJoCo physics, safety checks, CSV logging |
+| **Dashboard + 3D View** | ~30 FPS | Main (Qt) Thread | Dashboard UI, keyboard input, off-screen MuJoCo rendering into the window |
 
 ---
 
-## 📡 Wireless EMG Armband + Control Dashboard (`robotic_arm.py`)
+## 📡 Wireless EMG Armband + Control Dashboard
 
-`python robotic_arm.py` opens a BioWave-style dashboard (same dark theme and workflow as the BioWave mouse controller) next to the 3D view.
+`python main.py` opens a BioWave-style dashboard (same dark theme and workflow as the BioWave mouse controller) next to the 3D view.
 
 ```bash
 pip install numpy mujoco PyQt5 pyqtgraph pyserial joblib scikit-learn
-python robotic_arm.py                       # one window: dashboard + MuJoCo 3D view (no mjpython needed)
-python robotic_arm.py --model path/to/rf_realtime_model.joblib   # pre-load a model
-python robotic_arm.py --no-dashboard        # console only (no window)
-python robotic_arm.py --no-shadows --gui-fps 20   # cooler on a fanless MacBook Air
+python main.py                       # one window: dashboard + MuJoCo 3D view (no mjpython needed)
+python main.py --model path/to/rf_realtime_model.joblib   # pre-load a model
+python main.py --no-dashboard        # console only (no window)
+python main.py --no-shadows --gui-fps 20   # cooler on a fanless MacBook Air
 ```
 
 1. **Connect Device** - Wireless: *Discover* (ESP32-S3 on the same Wi-Fi), enter the access key, *Connect Wireless*. Wired: pick a serial port. New board? *Provision New Device (USB)* sends Wi-Fi credentials.
@@ -525,9 +512,8 @@ python -m pytest
 
 ```
 RoboticArm/
-├── main.py                     # Primary executable entry point
-├── robotic_arm.py              # Standalone single-file simulator
-├── runtime.py                  # Multithreaded/multiprocess runtime coordinator
+├── main.py                     # Entry point: the whole simulator + EMG dashboard in one file (MuJoCo)
+├── runtime.py                  # Runtime for the older modular PyBullet version (not used by main.py)
 ├── requirements.txt            # Python package dependencies
 ├── config/
 │   ├── robot_config.py         # Robot geometry, joints, link dataclasses
@@ -573,8 +559,8 @@ RoboticArm/
 ## ❓ Troubleshooting & FAQ
 
 <details>
-<summary><b>Q1: PyBullet fails to install on macOS (zlib fdopen error)</b></summary>
-Install PyBullet with the following C/C++ compiler definitions:
+<summary><b>Q1: Do I need PyBullet?</b></summary>
+No. `main.py` uses MuJoCo (`pip install mujoco`). PyBullet is only used by the older modular code in `simulation/`, `ui/gui.py` and `examples/`, and those tests are skipped when it is not installed. If you want it anyway on macOS and the build fails with a zlib `fdopen` error:
 
 ```bash
 CFLAGS="-Dfdopen=fdopen -Wno-error" CXXFLAGS="-Dfdopen=fdopen -Wno-error" pip install pybullet
@@ -598,7 +584,7 @@ Continuous EMG commands feature a **0.30 second safety keep-alive timeout** (`CO
 
 <details>
 <summary><b>Q4: How do I recover after an Emergency Stop?</b></summary>
-Press the `X` key on your keyboard or click the `RESET` button on the GUI panel to re-arm the servos.
+Press the `X` key, or use the reset control in the dashboard, to re-arm the servos.
 </details>
 
 ---
