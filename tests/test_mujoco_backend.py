@@ -291,7 +291,7 @@ def test_renderer_follows_a_rebuilt_scene():
 
 @mj
 @pytest.mark.skipif(not ra.HAS_QT, reason="PyQt5 not installed")
-def test_fullscreen_objects_tips_and_collapsible_mapping():
+def test_fullscreen_objects_tips_pages_and_theme():
     rt = ra.SimulationRuntime(headless=True, physics=True, save_log=False, mode="full", control_hz=120.0)
     app = ra.QApplication.instance() or ra.QApplication([])
     rt.start()
@@ -299,12 +299,18 @@ def test_fullscreen_objects_tips_and_collapsible_mapping():
     try:
         win.show()
         app.processEvents()
-        # mapping is hidden behind a button until needed
-        assert not win.grp_map.isVisible() and "Show" in win.btn_map.text()
-        win.btn_map.setChecked(True)
-        assert win.grp_map.isVisible() and "Hide" in win.btn_map.text()
-        win.btn_map.setChecked(False)
+        # pages: the mapping lives on its own page; navigation switches pages and the header title
+        assert win.stack.count() == len(win.NAV_PAGES) == 5
+        win.show_page(3)
+        app.processEvents()
+        assert win.grp_map.isVisible() and win.lbl_page_title.text() == "Mapping & Tuning"
+        win.show_page(0)
         assert not win.grp_map.isVisible()
+        # theme switching restyles in place and persists the choice in THEME_STATE
+        win.set_theme(mode="light", accent="Blue")
+        assert ra.THEME_STATE == {"mode": "light", "accent": "Blue"} and ra.THEME_COLORS["bg"] == "#F3F5F9"
+        win.set_theme(mode="dark", accent="Teal")
+        assert ra.THEME_COLORS["bg"] == "#0E1522"
         # full screen: tips overlay + object controls
         win.toggle_fullscreen()
         fs = win.fs

@@ -115,11 +115,12 @@ os.environ.setdefault("PYQTGRAPH_QT_LIB", "PyQt5")
 os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.fonts=false")
 try:
     from PyQt5.QtCore import QEvent, QSize, QSettings, Qt, QThread, QTimer, pyqtSignal
-    from PyQt5.QtGui import QFont, QImage, QPixmap
+    from PyQt5.QtGui import QFont, QImage, QKeySequence, QPixmap
     from PyQt5.QtWidgets import (QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
                                  QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
                                  QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton, QScrollArea,
-                                 QSizePolicy, QSpinBox, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
+                                 QSizePolicy, QSpinBox, QStackedWidget, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
+                                 QButtonGroup, QShortcut)
     HAS_QT = True
 except ImportError:
     pass
@@ -4162,18 +4163,41 @@ class WiFiSerialProvisionProtocol:
 # THEME   (from app_theme.py: same palette / stylesheet as the BioWave apps)
 # ====================================================================================================
 
-THEME_COLORS = {
-    "special": "#BF092F",
-    "bg": "#132440",
-    "title_bar": "#0D1B33",
-    "panel": "#16476A",
-    "accent": "#3B9797",
-    "success": "#3B9797",
-    "graph_bg": "#132440",
-    "text": "#E8EEF0",
-    "muted": "#A9C2CF",
-    "disabled": "#6F8A99",
+THEME_MODES = {
+    "dark": {
+        "bg": "#0E1522", "title_bar": "#0A101B", "card": "#151F31", "panel": "#1C2840", "border": "#26344F",
+        "hover": "#243350", "text": "#E7EDF7", "muted": "#9BAAC2", "disabled": "#5C6B85", "graph_bg": "#0A101B",
+        "special": "#E5484D", "warn": "#F2A93B", "ok": "#3DD68C", "on_accent": "#FFFFFF",
+    },
+    "light": {
+        "bg": "#F3F5F9", "title_bar": "#FFFFFF", "card": "#FFFFFF", "panel": "#EEF1F6", "border": "#D5DBE6",
+        "hover": "#E3E8F1", "text": "#1B2433", "muted": "#5B6779", "disabled": "#9AA5B6", "graph_bg": "#FFFFFF",
+        "special": "#D93036", "warn": "#C77700", "ok": "#1E8E5A", "on_accent": "#FFFFFF",
+    },
 }
+# accent name -> (colour on dark, colour on light)
+THEME_ACCENTS = {
+    "Teal":   ("#2FB5A8", "#0F8A7E"),
+    "Blue":   ("#4C8DF6", "#2563EB"),
+    "Violet": ("#9B8AFB", "#6D4AE0"),
+    "Amber":  ("#F2A93B", "#B86E00"),
+}
+THEME_COLORS: dict = {}          # filled in place by apply_theme(); every widget reads it at call time
+THEME_STATE = {"mode": "dark", "accent": "Teal"}
+
+
+def apply_theme(mode: str = "dark", accent: str = "Teal") -> None:
+    """Switch the live palette (mutates THEME_COLORS in place so existing references stay valid)."""
+    mode = mode if mode in THEME_MODES else "dark"
+    accent = accent if accent in THEME_ACCENTS else "Teal"
+    THEME_STATE.update(mode=mode, accent=accent)
+    THEME_COLORS.clear()
+    THEME_COLORS.update(THEME_MODES[mode])
+    acc = THEME_ACCENTS[accent][0 if mode == "dark" else 1]
+    THEME_COLORS.update(accent=acc, success=THEME_COLORS["ok"])
+
+
+apply_theme()
 
 
 def apply_dark_title_bar(window):
@@ -4205,7 +4229,7 @@ def apply_dark_title_bar(window):
             return None
         return (b << 16) | (g << 8) | r
 
-    use_dark = ctypes.c_int(1)
+    use_dark = ctypes.c_int(1 if THEME_STATE['mode'] == 'dark' else 0)
     use_dark_size = ctypes.sizeof(use_dark)
     attrs = (20, 19)  # Win10 20H1+, then legacy fallback
     enabled_dark = False
@@ -4250,152 +4274,101 @@ def apply_dark_title_bar(window):
     return enabled_dark
 
 
-def app_stylesheet(font_size=16):
+def app_stylesheet(font_size=13):
     c = THEME_COLORS
-    default_font = "Bahnschrift" if os.name == "nt" else "Sans Serif"
+    font = '"SF Pro Text", "Segoe UI", "Helvetica Neue", Arial, sans-serif'
     return f"""
-QWidget {{
-    background-color: {c['bg']};
-    color: {c['text']};
-    font-family: "{default_font}";
-    font-size: {int(font_size)}px;
-}}
-QMainWindow, QDialog {{
-    background-color: {c['bg']};
-}}
-QLabel {{
-    color: {c['text']};
-}}
-QPushButton {{
-    background-color: {c['accent']};
-    color: {c['text']};
-    border: 1px solid {c['accent']};
-    border-radius: 6px;
-    padding: 6px 12px;
-    font-weight: 600;
-}}
-QPushButton:hover {{
-    background-color: {c['panel']};
-    color: {c['text']};
-}}
-QPushButton:pressed {{
-    background-color: {c['special']};
-    border-color: {c['special']};
-}}
-QPushButton:disabled {{
-    background-color: {c['panel']};
-    color: {c['disabled']};
-    border-color: {c['accent']};
-}}
-QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
-    background-color: {c['panel']};
-    color: {c['text']};
-    border: 1px solid {c['accent']};
-    border-radius: 6px;
-    padding: 4px 6px;
-    selection-background-color: {c['accent']};
-}}
-QComboBox QAbstractItemView {{
-    background-color: {c['panel']};
-    color: {c['text']};
-    selection-background-color: {c['accent']};
-    border: 1px solid {c['accent']};
-}}
-QCheckBox {{
-    spacing: 6px;
-}}
-QCheckBox::indicator {{
-    width: 16px;
-    height: 16px;
-}}
-QTabWidget::pane {{
-    border: 1px solid {c['accent']};
-    background: {c['panel']};
-}}
-QTabBar::tab {{
-    background: {c['panel']};
-    color: {c['muted']};
-    border: 1px solid {c['accent']};
-    padding: 6px 12px;
-}}
-QTabBar::tab:selected {{
-    background: {c['accent']};
-    color: {c['text']};
-}}
-QHeaderView::section {{
-    background-color: {c['panel']};
-    color: {c['text']};
-    border: 1px solid {c['accent']};
-    padding: 4px;
-}}
-QTableWidget {{
-    background-color: {c['panel']};
-    color: {c['text']};
-    gridline-color: {c['accent']};
-    border: 1px solid {c['accent']};
-}}
-QProgressBar {{
-    border: 1px solid {c['accent']};
-    border-radius: 5px;
-    text-align: center;
-    background-color: {c['panel']};
-    color: {c['text']};
-}}
-QProgressBar::chunk {{
-    background-color: {c['success']};
-}}
-QScrollArea {{
-    border: 1px solid {c['accent']};
-    background-color: {c['panel']};
-}}
-QScrollBar:vertical {{
-    border: none;
-    background: {c['bg']};
-    width: 10px;
-    margin: 0;
-}}
-QScrollBar::handle:vertical {{
-    background: {c['accent']};
-    min-height: 24px;
-    border-radius: 5px;
-}}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
-    height: 0px;
-    background: transparent;
-    border: none;
-}}
-QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
-    background: {c['bg']};
-}}
-QScrollBar::up-arrow:vertical, QScrollBar::down-arrow:vertical {{
-    background: transparent;
-    width: 0px;
-    height: 0px;
-}}
-QScrollBar:horizontal {{
-    border: none;
-    background: {c['bg']};
-    height: 10px;
-    margin: 0;
-}}
-QScrollBar::handle:horizontal {{
-    background: {c['accent']};
-    min-width: 24px;
-    border-radius: 5px;
-}}
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
-    width: 0px;
-    background: transparent;
-    border: none;
-}}
-QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{
-    background: {c['bg']};
-}}
-QScrollBar::left-arrow:horizontal, QScrollBar::right-arrow:horizontal {{
-    background: transparent;
-    width: 0px;
-    height: 0px;
-}}
+QWidget {{ background-color: {c['bg']}; color: {c['text']}; font-family: {font}; font-size: {int(font_size)}px; }}
+QMainWindow, QDialog {{ background-color: {c['bg']}; }}
+QLabel {{ background: transparent; color: {c['text']}; }}
+QLabel[role="muted"] {{ color: {c['muted']}; }}
+QLabel[role="hint"] {{ color: {c['muted']}; font-size: {int(font_size) - 1}px; }}
+QLabel[role="strong"] {{ font-weight: 600; }}
+QLabel[role="title"] {{ font-size: {int(font_size) + 7}px; font-weight: 700; }}
+QLabel[role="brand"] {{ font-size: {int(font_size) + 3}px; font-weight: 700; }}
+QLabel[role="metric"] {{ font-size: {int(font_size) + 4}px; font-weight: 600; }}
+QLabel[role="ok"] {{ color: {c['ok']}; font-weight: 600; }}
+QLabel[role="warn"] {{ color: {c['warn']}; font-weight: 600; }}
+QLabel[role="view"] {{ background: {c['graph_bg']}; border: 1px solid {c['border']}; border-radius: 10px; color: {c['muted']}; }}
+QLabel[role="banner"] {{ background: {c['card']}; border: 1px solid {c['border']}; border-left: 4px solid {c['accent']};
+                         border-radius: 8px; padding: 9px 12px; font-weight: 600; }}
+QLabel[role="pred"] {{ font-size: 30px; font-weight: 700; color: {c['disabled']}; }}
+QLabel[role="pred"][active="true"] {{ color: {c['accent']}; }}
+QLabel[role="overlay"] {{ background: {c['card']}; border: 1px solid {c['border']}; border-radius: 10px; padding: 14px; font-size: 14px; }}
+QLabel[pill] {{ border-radius: 11px; padding: 3px 10px; font-weight: 600; font-size: {int(font_size) - 1}px; }}
+QLabel[pill="off"] {{ background: {c['panel']}; color: {c['muted']}; border: 1px solid {c['border']}; }}
+QLabel[pill="ok"] {{ background: {c['accent']}; color: {c['on_accent']}; border: 1px solid {c['accent']}; }}
+QLabel[pill="bad"] {{ background: {c['special']}; color: #FFFFFF; border: 1px solid {c['special']}; }}
+QLabel[pill="warn"] {{ background: {c['warn']}; color: #FFFFFF; border: 1px solid {c['warn']}; }}
+QFrame[role="sidebar"] {{ background: {c['title_bar']}; border-right: 1px solid {c['border']}; }}
+QFrame[role="header"] {{ background: {c['title_bar']}; border-bottom: 1px solid {c['border']}; }}
+QFrame[role="header"] QLabel[pill] {{ }}
+QFrame[role="toolbar"] {{ background: {c['title_bar']}; }}
+QFrame[role="swatchrow"] {{ background: transparent; }}
+QGroupBox {{ background: {c['card']}; border: 1px solid {c['border']}; border-radius: 12px; margin-top: 16px;
+             padding: 16px 12px 12px 12px; font-weight: 600; }}
+QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 14px; padding: 0 6px;
+                    color: {c['muted']}; background: {c['bg']}; border-radius: 4px; }}
+QGroupBox QWidget {{ background-color: transparent; }}
+QGroupBox QLineEdit, QGroupBox QSpinBox, QGroupBox QDoubleSpinBox, QGroupBox QComboBox {{ background-color: {c['panel']}; }}
+QGroupBox QPushButton {{ background-color: {c['panel']}; }}
+QPushButton {{ background-color: {c['panel']}; color: {c['text']}; border: 1px solid {c['border']}; border-radius: 8px;
+               padding: 7px 14px; font-weight: 600; }}
+QPushButton:hover {{ background-color: {c['hover']}; border-color: {c['accent']}; }}
+QPushButton:pressed {{ background-color: {c['accent']}; color: {c['on_accent']}; }}
+QPushButton:checked {{ background-color: {c['accent']}; color: {c['on_accent']}; border-color: {c['accent']}; }}
+QPushButton:disabled {{ background-color: {c['bg']}; color: {c['disabled']}; border-color: {c['border']}; }}
+QPushButton:focus {{ outline: none; }}
+QPushButton[role="primary"] {{ background-color: {c['accent']}; color: {c['on_accent']}; border-color: {c['accent']}; }}
+QPushButton[role="primary"]:hover {{ background-color: {c['accent']}; border-color: {c['text']}; }}
+QPushButton[role="primary"]:disabled {{ background-color: {c['panel']}; color: {c['disabled']}; border-color: {c['border']}; }}
+QPushButton[role="success"] {{ background-color: {c['ok']}; color: #FFFFFF; border-color: {c['ok']}; }}
+QPushButton[role="success"]:disabled {{ background-color: {c['panel']}; color: {c['disabled']}; border-color: {c['border']}; }}
+QPushButton[role="danger"] {{ background-color: {c['special']}; color: #FFFFFF; border-color: {c['special']}; font-weight: 700; }}
+QPushButton[role="danger"]:hover {{ border-color: {c['text']}; }}
+QPushButton[size="lg"] {{ font-size: {int(font_size) + 2}px; padding: 11px 16px; }}
+QPushButton[nav="true"] {{ background: transparent; border: none; border-radius: 8px; color: {c['muted']}; text-align: left;
+                           padding: 10px 14px; font-weight: 600; font-size: {int(font_size) + 1}px; }}
+QPushButton[nav="true"]:hover {{ background: {c['hover']}; color: {c['text']}; }}
+QPushButton[nav="true"]:checked {{ background: {c['accent']}; color: {c['on_accent']}; }}
+QPushButton[swatch="true"] {{ border-radius: 14px; border: 2px solid {c['border']}; padding: 0; min-width: 28px; max-width: 28px;
+                              min-height: 28px; max-height: 28px; }}
+QPushButton[swatch="true"]:checked {{ border: 3px solid {c['text']}; }}
+QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{ background-color: {c['panel']}; color: {c['text']};
+    border: 1px solid {c['border']}; border-radius: 8px; padding: 5px 8px; selection-background-color: {c['accent']};
+    selection-color: {c['on_accent']}; }}
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{ border-color: {c['accent']}; }}
+QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled {{ color: {c['disabled']}; }}
+QComboBox::drop-down {{ border: none; width: 22px; }}
+QComboBox QAbstractItemView {{ background-color: {c['card']}; color: {c['text']}; selection-background-color: {c['accent']};
+    selection-color: {c['on_accent']}; border: 1px solid {c['border']}; outline: none; }}
+QCheckBox {{ spacing: 8px; background: transparent; }}
+QCheckBox::indicator {{ width: 16px; height: 16px; border: 1px solid {c['muted']}; border-radius: 4px; background: {c['panel']}; }}
+QCheckBox::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']}; }}
+QTabWidget::pane {{ border: 1px solid {c['border']}; border-radius: 8px; background: {c['card']}; top: -1px; }}
+QTabBar::tab {{ background: transparent; color: {c['muted']}; border: none; padding: 8px 16px; margin-right: 2px;
+                border-bottom: 2px solid transparent; font-weight: 600; }}
+QTabBar::tab:hover {{ color: {c['text']}; }}
+QTabBar::tab:selected {{ color: {c['accent']}; border-bottom: 2px solid {c['accent']}; }}
+QHeaderView::section {{ background-color: {c['panel']}; color: {c['text']}; border: 1px solid {c['border']}; padding: 4px; }}
+QTableWidget {{ background-color: {c['panel']}; color: {c['text']}; gridline-color: {c['border']}; border: 1px solid {c['border']}; }}
+QTextBrowser {{ background-color: {c['card']}; border: 1px solid {c['border']}; border-radius: 8px; padding: 6px; }}
+QProgressBar {{ border: 1px solid {c['border']}; border-radius: 6px; text-align: center; background-color: {c['panel']};
+                color: {c['text']}; min-height: 16px; }}
+QProgressBar::chunk {{ background-color: {c['accent']}; border-radius: 5px; }}
+QScrollArea {{ border: none; background: transparent; }}
+QScrollArea > QWidget > QWidget {{ background: transparent; }}
+QScrollBar:vertical {{ border: none; background: transparent; width: 10px; margin: 0; }}
+QScrollBar::handle:vertical {{ background: {c['border']}; min-height: 28px; border-radius: 5px; }}
+QScrollBar::handle:vertical:hover {{ background: {c['muted']}; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; background: transparent; border: none; }}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+QScrollBar:horizontal {{ border: none; background: transparent; height: 10px; margin: 0; }}
+QScrollBar::handle:horizontal {{ background: {c['border']}; min-width: 28px; border-radius: 5px; }}
+QScrollBar::handle:horizontal:hover {{ background: {c['muted']}; }}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0px; background: transparent; border: none; }}
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: transparent; }}
+QToolTip {{ background: {c['card']}; color: {c['text']}; border: 1px solid {c['accent']}; padding: 5px; }}
 """
 
 
@@ -5263,7 +5236,7 @@ if HAS_QT:
             self.setMinimumSize(320, 200)
             self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
             self.setAlignment(Qt.AlignCenter)
-            self.setStyleSheet(f"background:{THEME_COLORS['graph_bg']}; border-radius: 6px; color:{THEME_COLORS['muted']};")
+            set_role(self, "view")
             if getattr(backend, "model", None) is None:
                 self.error = "3D view needs the MuJoCo physics backend (pip install mujoco)."
                 self.setText(self.error)
@@ -5409,20 +5382,20 @@ if HAS_QT:
     <h2>BioWave Robotic Arm - quick guide</h2>
     {h("A. Control the arm with your EMG armband")}
     <ol>
-    <li><b>Connect</b> (left panel, step 1). Wireless: switch the armband on, make sure this computer is on the
+    <li><b>Connect</b> (Setup page, step 1). Wireless: switch the armband on, make sure this computer is on the
     same Wi-Fi, click <i>Discover</i>, pick the device, type its access key, click <i>Connect Wireless</i>.
     New armband? <i>Provision (USB)</i> first. Wired: choose the serial port and click <i>Connect</i>.</li>
     <li><b>Load the model</b> (step 2): <i>Browse .joblib</i> and choose the model you trained in BioWave
     (<code>rf_realtime_model.joblib</code>). Its gestures appear in the mapping list.</li>
     <li><b>Calibrate</b> (step 3): click <i>Calibrate</i>. First <b>REST</b> - relax your arm completely.
     Then <b>FLEX</b> - squeeze steadily until the timer ends. Channels with bad contact are reported.</li>
-    <li><b>Check the mapping</b>: click <i>Show / edit gesture &rarr; arm action mapping</i> (left panel) and choose which
-    arm action each gesture triggers. <i>Rest</i> should be &quot;Ignore (hold)&quot;. Click the button again to hide the list.</li>
+    <li><b>Check the mapping</b>: open the <i>Mapping &amp; Tuning</i> page and choose which
+    arm action each gesture triggers. <i>Rest</i> should be &quot;Ignore (hold)&quot;.</li>
     <li>Press <b>ENABLE ARM CONTROL</b>. Make a gesture and hold it: the arm moves while you hold it and stops
     when you relax. Relax = the arm holds still.</li>
     </ol>
     {h("B. No armband? Try it anyway")}
-    <p>Use the keyboard (see below) or the <i>Test</i> tab: hold a button and the simulated
+    <p>Use the keyboard (see below) or <i>Arm Controls &rarr; Test gestures</i>: hold a button and the simulated
     gesture goes through the same filtering and mapping as a real armband.</p>
     {h("C. Keyboard")}
     <p>Click the window first. Keys do nothing while you are typing in a text box. Hold <b>one</b> movement key
@@ -5474,15 +5447,17 @@ if HAS_QT:
             super().__init__(parent)
             self.setWindowTitle("BioWave Robotic Arm - Help")
             self.resize(780, 700)
-            self.setStyleSheet(ux_stylesheet(13))
             lay = QVBoxLayout(self)
-            view = QTextBrowser()
-            view.setOpenExternalLinks(False)
-            view.setHtml(help_html())
-            lay.addWidget(view)
+            self.view = QTextBrowser()
+            self.view.setOpenExternalLinks(False)
+            lay.addWidget(self.view)
+            self.set_content()
             btn = QPushButton("Close")
             btn.clicked.connect(self.close)
             lay.addWidget(btn)
+
+        def set_content(self):
+            self.view.setHtml(help_html())
 
 
     class EMGWindow(QWidget):
@@ -5495,14 +5470,13 @@ if HAS_QT:
             self.dash, self.paused = dash, False
             self.setWindowTitle("BioWave - Live EMG signals")
             self.resize(1000, 780)
-            self.setStyleSheet(ux_stylesheet(12))
             apply_dark_title_bar(self)
             lay = QVBoxLayout(self)
             intro = QLabel("One row per EMG channel, centred on its baseline. A flat line = no signal (check skin contact). "
                            "A huge noisy trace = poor contact or movement. Flex your muscle: the matching channels should grow. "
                            "Title colour: green = good quality.")
             intro.setWordWrap(True)
-            intro.setStyleSheet(f"color: {THEME_COLORS['muted']};")
+            set_role(intro, "muted")
             lay.addWidget(intro)
             row = QHBoxLayout()
             row.addWidget(QLabel("Time span:"))
@@ -5521,7 +5495,7 @@ if HAS_QT:
             row.addWidget(self.btn_pause)
             row.addStretch(1)
             self.lbl_status = QLabel("")
-            self.lbl_status.setStyleSheet(f"color: {THEME_COLORS['muted']};")
+            set_role(self.lbl_status, "muted")
             row.addWidget(self.lbl_status)
             lay.addLayout(row)
             self.glw = pg.GraphicsLayoutWidget()
@@ -5536,10 +5510,6 @@ if HAS_QT:
                 p.getAxis("left").setStyle(showValues=False, tickLength=0)      # the range is printed in the title instead
                 p.setYRange(-1, 1, padding=0)
                 p.setXRange(-2, 0, padding=0)
-                p.getAxis("left").setPen(pg.mkPen(THEME_COLORS["muted"]))
-                p.getAxis("left").setTextPen(pg.mkPen(THEME_COLORS["text"]))
-                p.getAxis("bottom").setPen(pg.mkPen(THEME_COLORS["muted"]))
-                p.getAxis("bottom").setTextPen(pg.mkPen(THEME_COLORS["text"]))
                 if i < WIRELESS_EMG_CHANNELS - 1:
                     p.getAxis("bottom").setStyle(showValues=False, tickLength=0)
                 else:
@@ -5551,13 +5521,20 @@ if HAS_QT:
             self.glw.setMinimumHeight(WIRELESS_EMG_CHANNELS * 56)
             lay.addWidget(self.glw, 1)
             # shown over the empty plots until samples arrive
-            self.lbl_wait = QLabel("No EMG signal yet.\nConnect the armband (step 1 in the main window)\nor wait for samples to arrive.",
+            self.apply_theme()
+            self.lbl_wait = QLabel("No EMG signal yet.\nConnect the armband (Setup page)\nor wait for samples to arrive.",
                                    self.glw)
             self.lbl_wait.setAlignment(Qt.AlignCenter)
             self.lbl_wait.setAttribute(Qt.WA_TransparentForMouseEvents)
-            self.lbl_wait.setStyleSheet(f"background: rgba(13,27,51,215); color: {THEME_COLORS['text']}; border-radius: 10px;"
-                                        " padding: 14px; font-size: 14px;")
+            set_role(self.lbl_wait, "overlay")
             self._place_wait()
+
+        def apply_theme(self):
+            self.glw.setBackground(THEME_COLORS["graph_bg"])
+            for p in self.plots:
+                for ax, which in (("left", "left"), ("bottom", "bottom")):
+                    p.getAxis(ax).setPen(pg.mkPen(THEME_COLORS["muted"]))
+                    p.getAxis(ax).setTextPen(pg.mkPen(THEME_COLORS["text"]))
 
         def _place_wait(self):
             self.lbl_wait.adjustSize()
@@ -5619,16 +5596,19 @@ if HAS_QT:
                 f'border-radius:4px;padding:1px 6px;font-weight:700">{text}</span>')
 
 
-    def ux_stylesheet(size: int = 12) -> str:
-        """app_stylesheet + visible check boxes (the base theme draws an unchecked box invisibly dark)."""
-        c = THEME_COLORS
-        return app_stylesheet(size) + f"""
-    QCheckBox {{ spacing: 6px; }}
-    QCheckBox::indicator {{ width: 15px; height: 15px; border: 1px solid {c['muted']}; border-radius: 3px;
-                           background: {c['title_bar']}; }}
-    QCheckBox::indicator:checked {{ background: {c['accent']}; border-color: {c['text']}; }}
-    QToolTip {{ background: {c['title_bar']}; color: {c['text']}; border: 1px solid {c['accent']}; padding: 4px; }}
-    """
+    def ux_stylesheet(size: int = 13) -> str:
+        return app_stylesheet(size)
+
+
+    def set_role(widget, role=None, **props):
+        """Tag a widget for the theme stylesheet (QLabel[role="muted"] ...) and re-polish it so the change shows."""
+        if role is not None:
+            widget.setProperty("role", role)
+        for k, v in props.items():
+            widget.setProperty(k, v)
+        st = widget.style()
+        st.unpolish(widget)
+        st.polish(widget)
 
 
     class FullscreenView(QWidget):
@@ -5640,7 +5620,6 @@ if HAS_QT:
             super().__init__(None, Qt.Window)
             self.dash = dash
             self.setWindowTitle("BioWave - 3D view")
-            self.setStyleSheet(ux_stylesheet(12))
             lay = QVBoxLayout(self)
             lay.setContentsMargins(0, 0, 0, 0)
             lay.setSpacing(0)
@@ -5667,7 +5646,7 @@ if HAS_QT:
             self.tips.move(16, 16)
 
             bar = QFrame()
-            bar.setStyleSheet(f"background:{THEME_COLORS['title_bar']};")
+            bar.setProperty("role", "toolbar")
             vb = QVBoxLayout(bar)
             vb.setContentsMargins(8, 6, 8, 6)
             vb.setSpacing(6)
@@ -5677,7 +5656,7 @@ if HAS_QT:
             btn.clicked.connect(dash.toggle_fullscreen)
             row.addWidget(btn)
             estop = QPushButton("EMERGENCY STOP  (Esc)")
-            estop.setStyleSheet(f"background-color: {THEME_COLORS['special']}; font-weight: 700; padding: 6px 14px;")
+            set_role(estop, "danger")
             estop.clicked.connect(dash.emergency_stop)
             row.addWidget(estop)
             for text, fn in (("Home  (Z)", lambda: dash.send(MotionCommand.home(source="fullscreen"))),
@@ -5692,7 +5671,7 @@ if HAS_QT:
             self.btn_tips.toggled.connect(self.tips.setVisible)
             row.addWidget(self.btn_tips)
             self.lbl = QLabel("")
-            self.lbl.setStyleSheet("font-weight: 600;")
+            set_role(self.lbl, "strong")
             row.addWidget(self.lbl, 1)
             vb.addLayout(row)
             # ---- row 2: objects
@@ -5714,10 +5693,10 @@ if HAS_QT:
                 b.clicked.connect(fn)
                 row.addWidget(b)
             self.lbl_count = QLabel("")
-            self.lbl_count.setStyleSheet("font-weight: 600;")
+            set_role(self.lbl_count, "strong")
             row.addWidget(self.lbl_count)
             self.lbl_msg = QLabel("")
-            self.lbl_msg.setStyleSheet(f"color: {THEME_COLORS['muted']};")
+            set_role(self.lbl_msg, "muted")
             row.addWidget(self.lbl_msg, 1)
             vb.addLayout(row)
             lay.addWidget(bar)
@@ -5764,10 +5743,7 @@ if HAS_QT:
         with live EMG, prediction, signal-quality and arm telemetry on one screen.
         """
 
-        PILL_OFF = f"background:{THEME_COLORS['title_bar']}; color:{THEME_COLORS['muted']};"
-        PILL_OK = f"background:{THEME_COLORS['accent']}; color:{THEME_COLORS['text']};"
-        PILL_BAD = f"background:{THEME_COLORS['special']}; color:{THEME_COLORS['text']};"
-        PILL_WARN = "background:#f57c00; color:#ffffff;"
+        PILL_OFF, PILL_OK, PILL_BAD, PILL_WARN = "off", "ok", "bad", "warn"       # QLabel[pill="..."] in the stylesheet
 
         def __init__(self, runtime: "SimulationRuntime", fps: float = 30.0, max_mpix: float = 0.70,
                      shadows: bool = True, frames: bool = False):
@@ -5775,15 +5751,16 @@ if HAS_QT:
             self.rt = runtime
             self.view_fps, self.view_max_mpix, self.view_shadows, self.view_frames = fps, max_mpix, shadows, frames
             self.setWindowTitle("BioWave - Robotic Arm Control Centre")
-            self.setMinimumSize(980, 620)
+            self.setMinimumSize(1020, 640)
             screen = QApplication.primaryScreen().availableGeometry() if QApplication.primaryScreen() else None
             w, h = (1360, 860) if screen is None else (min(1360, int(screen.width() * .96)), min(860, int(screen.height() * .94)))
             self.resize(w, h)
             if screen is not None:                       # open fully on-screen (macOS would otherwise shrink the window)
                 self.move(screen.x() + max(0, (screen.width() - w) // 2), screen.y())
-            self.setStyleSheet(ux_stylesheet(12))
             apply_dark_title_bar(self)
             self._settings = QSettings("BioWave", "RoboticArm")
+            apply_theme(str(self._settings.value("theme_mode", "dark")), str(self._settings.value("theme_accent", "Teal")))
+            QApplication.instance().setStyleSheet(app_stylesheet(13))
 
             # ---- connection / stream state
             self.worker = None
@@ -5875,193 +5852,214 @@ if HAS_QT:
             lbl = QLabel(text)
             lbl.setAlignment(Qt.AlignCenter)
             lbl.setMinimumWidth(100)
-            lbl.setStyleSheet(self.PILL_OFF + " border-radius: 11px; padding: 3px 8px; font-weight: 600;")
+            lbl.setProperty("pill", self.PILL_OFF)
             return lbl
-
-        @staticmethod
-        def _pred_style(color):
-            return f"color: {color}; font-size: 24px; font-weight: 700;"
 
         def _set_pill(self, pill, text, style):
             pill.setText(text)
-            pill.setStyleSheet(style + " border-radius: 11px; padding: 3px 8px; font-weight: 600;")
+            if pill.property("pill") != style:
+                set_role(pill, None, pill=style)
+
+        NAV_PAGES = (
+            ("dashboard", "Dashboard", "Live 3D view, gesture recognition and arm status"),
+            ("setup", "Setup", "Connect the armband, load a model and calibrate"),
+            ("controls", "Arm Controls", "Commands, jog pad, test gestures and keyboard shortcuts"),
+            ("tuning", "Mapping && Tuning", "Choose what each gesture does and tune the filters"),
+            ("settings", "Settings", "Appearance, 3D view options and help"),
+        )
+
+        def _scroll_page(self, widget) -> QScrollArea:
+            """Every page scrolls instead of clipping when the window is small."""
+            sc = QScrollArea()
+            sc.setWidgetResizable(True)
+            sc.setFrameShape(QFrame.NoFrame)
+            sc.setWidget(widget)
+            return sc
+
+        def _page_layout(self, kind=QHBoxLayout):
+            w = QWidget()
+            lay = kind(w)
+            lay.setContentsMargins(20, 16, 20, 20)
+            lay.setSpacing(16)
+            return w, lay
 
         def init_ui(self):
             central = QWidget()
-            root = _NoHfwLayout(central)
-            root.setSpacing(10)
-            scroll = QScrollArea()
-            scroll.setWidgetResizable(True)
-            scroll.setFrameShape(QFrame.NoFrame)
-            scroll.setWidget(central)
-            self.setCentralWidget(scroll)
+            outer = QHBoxLayout(central)
+            outer.setContentsMargins(0, 0, 0, 0)
+            outer.setSpacing(0)
+            self.setCentralWidget(central)
+            outer.addWidget(self._build_sidebar())
 
-            # ---- status strip
-            strip = QHBoxLayout()
-            title = QLabel("BioWave  |  6-DOF Robotic Arm")
-            title.setStyleSheet("font-size: 16px; font-weight: 700;")
-            strip.addWidget(title)
-            strip.addStretch(1)
+            main = QVBoxLayout()
+            main.setSpacing(0)
+            outer.addLayout(main, 1)
+            main.addWidget(self._build_header())
+
+            banner_row = QHBoxLayout()
+            banner_row.setContentsMargins(20, 12, 20, 0)
+            self.lbl_next = QLabel("")
+            self.lbl_next.setWordWrap(True)
+            set_role(self.lbl_next, "banner")
+            banner_row.addWidget(self.lbl_next)
+            main.addLayout(banner_row)
+
+            self.stack = QStackedWidget()
+            main.addWidget(self.stack, 1)
+            for build in (self._build_page_dashboard, self._build_page_setup, self._build_page_controls,
+                          self._build_page_tuning, self._build_page_settings):
+                self.stack.addWidget(self._scroll_page(build()))
+            self._update_map_button()
+            if not HAS_PYQTGRAPH:
+                self.btn_emg.setEnabled(False)
+                self.btn_emg.setToolTip("pyqtgraph is missing: pip install pyqtgraph")
+            self._apply_tooltips()
+            self.refresh_guidance()
+            for i in range(len(self.NAV_PAGES)):
+                QShortcut(QKeySequence(f"Ctrl+{i + 1}"), self, activated=lambda i=i: self.show_page(i))
+            self.show_page(0)
+
+        # ---------------------------------------------------------------- shell: sidebar + header
+        def _build_sidebar(self) -> QFrame:
+            side = QFrame()
+            side.setProperty("role", "sidebar")
+            side.setFixedWidth(224)
+            lay = QVBoxLayout(side)
+            lay.setContentsMargins(14, 18, 14, 14)
+            lay.setSpacing(4)
+            brand = QLabel("BioWave")
+            set_role(brand, "brand")
+            lay.addWidget(brand)
+            sub = QLabel("6-DOF Robotic Arm")
+            set_role(sub, "hint")
+            lay.addWidget(sub)
+            lay.addSpacing(14)
+            self.nav_group = QButtonGroup(self)
+            self.nav_group.setExclusive(True)
+            self.nav_buttons = []
+            for i, (key, label, tip) in enumerate(self.NAV_PAGES):
+                b = QPushButton(label)
+                b.setProperty("nav", True)
+                b.setCheckable(True)
+                b.setCursor(Qt.PointingHandCursor)
+                b.setToolTip(f"{tip}   (Ctrl+{i + 1})")
+                b.clicked.connect(lambda _=False, i=i: self.show_page(i))
+                self.nav_group.addButton(b, i)
+                self.nav_buttons.append(b)
+                lay.addWidget(b)
+            lay.addStretch(1)
+            cap = QLabel("SYSTEM STATUS")
+            set_role(cap, "hint")
+            lay.addWidget(cap)
             self.pill_device, self.pill_model = self._pill("Device: off"), self._pill("Model: none")
             self.pill_cal, self.pill_control = self._pill("Calibration: no"), self._pill("Arm control: OFF")
             self.pill_arm = self._pill("Arm: ready")
             for p in (self.pill_device, self.pill_model, self.pill_cal, self.pill_control, self.pill_arm):
-                strip.addWidget(p)
+                lay.addWidget(p)
+            lay.addSpacing(10)
+            self.btn_theme = QPushButton("")
+            self.btn_theme.setCursor(Qt.PointingHandCursor)
+            self.btn_theme.clicked.connect(self.toggle_theme_mode)
+            lay.addWidget(self.btn_theme)
             self.btn_help = QPushButton("Help  (F1)")
+            self.btn_help.setCursor(Qt.PointingHandCursor)
             self.btn_help.setToolTip("Quick start, keyboard map, EMG tips, safety and troubleshooting")
             self.btn_help.clicked.connect(self.show_help)
-            strip.addWidget(self.btn_help)
-            root.addLayout(strip)
-            self.lbl_next = QLabel("")
-            self.lbl_next.setWordWrap(True)
-            self.lbl_next.setStyleSheet(f"background:{THEME_COLORS['panel']}; border-left: 4px solid {THEME_COLORS['accent']};"
-                                        " padding: 6px 10px; font-weight: 600;")
-            root.addWidget(self.lbl_next)
+            lay.addWidget(self.btn_help)
+            self._update_theme_button()
+            return side
 
-            body = QHBoxLayout()
-            body.setSpacing(14)
-            left, middle, right = QVBoxLayout(), QVBoxLayout(), QVBoxLayout()
-            for c in (left, middle, right):
-                c.setSpacing(10)
-            body.addLayout(left, 4)
-            body.addLayout(middle, 6)
-            body.addLayout(right, 4)
-            root.addLayout(body, 1)
+        def _build_header(self) -> QFrame:
+            head = QFrame()
+            head.setProperty("role", "header")
+            lay = QHBoxLayout(head)
+            lay.setContentsMargins(20, 12, 20, 12)
+            lay.setSpacing(12)
+            col = QVBoxLayout()
+            col.setSpacing(0)
+            self.lbl_page_title = QLabel("")
+            set_role(self.lbl_page_title, "title")
+            self.lbl_page_sub = QLabel("")
+            set_role(self.lbl_page_sub, "muted")
+            col.addWidget(self.lbl_page_title)
+            col.addWidget(self.lbl_page_sub)
+            lay.addLayout(col, 1)
+            self.btn_estop = QPushButton("EMERGENCY STOP  (Esc)")
+            set_role(self.btn_estop, "danger", size="lg")
+            self.btn_estop.setCursor(Qt.PointingHandCursor)
+            self.btn_estop.clicked.connect(self.emergency_stop)
+            lay.addWidget(self.btn_estop)
+            return head
 
-            # ============ LEFT: setup (connect -> model -> calibrate)
-            g, lay = self._group("1  Connect Device")
-            self.tabs = QTabWidget()
-            self.tabs.addTab(self._build_wireless_tab(), "Wi-Fi")
-            self.tabs.addTab(self._build_wired_tab(), "Wired USB")
-            lay.addWidget(self.tabs)
-            self.lbl_conn_status = QLabel("Status: Disconnected")
-            self.lbl_conn_status.setAlignment(Qt.AlignCenter)
-            lay.addWidget(self.lbl_conn_status)
-            left.addWidget(g)
+        def show_page(self, index: int) -> None:
+            index = max(0, min(index, len(self.NAV_PAGES) - 1))
+            self.stack.setCurrentIndex(index)
+            self.nav_buttons[index].setChecked(True)
+            _, label, sub = self.NAV_PAGES[index]
+            self.lbl_page_title.setText(label.replace("&&", "&"))
+            self.lbl_page_sub.setText(sub)
 
-            g, lay = self._group("2  Load Pretrained Model")
-            row = QHBoxLayout()
-            self.txt_model_path = QLineEdit()
-            self.txt_model_path.setReadOnly(True)
-            self.txt_model_path.setPlaceholderText("rf_realtime_model.joblib")
-            row.addWidget(self.txt_model_path, 1)
-            btn = QPushButton("Browse .joblib")
-            btn.clicked.connect(self.browse_model)
-            row.addWidget(btn)
-            lay.addLayout(row)
-            self.lbl_model_info = QLabel("No model loaded.")
-            self.lbl_model_info.setWordWrap(True)
-            self.lbl_model_info.setStyleSheet(f"color: {THEME_COLORS['muted']};")
-            lay.addWidget(self.lbl_model_info)
-            left.addWidget(g)
-
-            g, lay = self._group("3  Calibrate")
-            form = QFormLayout()
-            self.spin_rest_sec, self.spin_flex_sec = QSpinBox(), QSpinBox()
-            durations = QHBoxLayout()
-            for sp, val, lab in ((self.spin_rest_sec, self.cal_rest_seconds, "Rest:"),
-                                 (self.spin_flex_sec, self.cal_flex_seconds, "Flex:")):
-                sp.setRange(CAL_DURATION_MIN_S, CAL_DURATION_MAX_S)
-                sp.setValue(val)
-                sp.setSuffix(" sec")
-                sp.setToolTip(f"How long the {lab[:-1].upper()} phase of the calibration lasts")
-                durations.addWidget(QLabel(lab))
-                durations.addWidget(sp, 1)
-            lay.addLayout(durations)
-            self.btn_calibrate = QPushButton("Calibrate")
-            self.btn_calibrate.setEnabled(False)
-            self.btn_calibrate.clicked.connect(self.start_calibration_sequence)
-            lay.addWidget(self.btn_calibrate)
-            self.lbl_cal_status = QLabel("Connect a device and load a model to calibrate.")
-            self.lbl_cal_status.setWordWrap(True)
-            self.lbl_cal_status.setStyleSheet(f"color: {THEME_COLORS['muted']};")
-            lay.addWidget(self.lbl_cal_status)
-            left.addWidget(g)
-
-            self.btn_map = QPushButton("")
-            self.btn_map.setCheckable(True)
-            self.btn_map.setToolTip("Choose which arm action each gesture of your model triggers")
-            self.btn_map.toggled.connect(self._toggle_mapping)
-            left.addWidget(self.btn_map)
-            g, lay = self._group("Gesture to Arm-Action Mapping")
-            self.grp_map = g
-            g.setVisible(False)
-            self.scroll_map = QScrollArea()
-            self.scroll_map.setWidgetResizable(True)
-            self.scroll_map.setMinimumHeight(90)
-            self.map_content = QWidget()
-            self.map_form = QFormLayout(self.map_content)
-            self.scroll_map.setWidget(self.map_content)
-            lay.addWidget(self.scroll_map)
-            self.lbl_map_hint = QLabel("Load a model to see its gestures.")
-            self.lbl_map_hint.setStyleSheet(f"color: {THEME_COLORS['muted']};")
-            self.map_form.addRow(self.lbl_map_hint)
-            left.addWidget(g, 1)
-            left.addStretch(1)
-            self._update_map_button()
-
-            # ============ MIDDLE: 3D view + live gesture + EMG
+        # ---------------------------------------------------------------- page 1: dashboard
+        def _build_page_dashboard(self) -> QWidget:
+            page, root = self._page_layout()
             g, lay = self._group("3D View")
             g.setToolTip("drag: orbit   |   right-drag or shift-drag: pan   |   wheel: zoom   |   double-click: reset view")
             self.view = ViewWidget(self.rt.backend, self.view_max_mpix, self.view_shadows)
             self.view.frames = self.view_frames
             lay.addWidget(self.view, 1)
             row = QHBoxLayout()
-            self.chk_frames = QCheckBox("Frames")
-            self.chk_frames.setChecked(self.view_frames)
-            self.chk_frames.toggled.connect(self.view.set_frames)
-            self.chk_shadows = QCheckBox("Shadows")
-            self.chk_shadows.setChecked(self.view_shadows)
-            self.chk_shadows.toggled.connect(self.view.set_shadows)
-            btn = QPushButton("Reset")
+            btn = QPushButton("Reset view")
             btn.setToolTip("Back to the default camera angle (also: double-click the view)")
             btn.clicked.connect(self.view.reset_view)
             self.btn_fullscreen = QPushButton("Full screen")
             self.btn_fullscreen.clicked.connect(self.toggle_fullscreen)
             self.lbl_fps = QLabel("")
             self.lbl_fps.setToolTip("3D view: drag = orbit, right-drag = pan, wheel = zoom, double-click = reset")
-            self.lbl_fps.setStyleSheet(f"color: {THEME_COLORS['muted']};")
-            for w_ in (self.chk_frames, self.chk_shadows, btn, self.btn_fullscreen):
-                row.addWidget(w_)
+            set_role(self.lbl_fps, "muted")
+            row.addWidget(btn)
+            row.addWidget(self.btn_fullscreen)
             row.addStretch(1)
             row.addWidget(self.lbl_fps)
             lay.addLayout(row)
             self.lbl_keys = QLabel("")
-            self.lbl_keys.setStyleSheet(f"color: {THEME_COLORS['muted']};")
+            set_role(self.lbl_keys, "muted")
             self.lbl_keys.setWordWrap(True)
             self.lbl_keys.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             lay.addWidget(self.lbl_keys)
-            middle.addWidget(g, 5)
+            root.addWidget(g, 7)
+
+            side = QWidget()
+            side.setMinimumWidth(330)
+            side.setMaximumWidth(440)
+            sl = QVBoxLayout(side)
+            sl.setContentsMargins(0, 0, 0, 0)
+            sl.setSpacing(12)
 
             g, lay = self._group("Live Gesture")
-            row = QHBoxLayout()
             self.lbl_prediction = QLabel("REST")
-            self.lbl_prediction.setMinimumWidth(170)
-            self.lbl_prediction.setStyleSheet(self._pred_style(THEME_COLORS['disabled']))
-            row.addWidget(self.lbl_prediction)
-            col = QVBoxLayout()
+            set_role(self.lbl_prediction, "pred", active=False)
+            lay.addWidget(self.lbl_prediction)
             self.bar_conf = QProgressBar()
             self.bar_conf.setRange(0, 100)
             self.bar_conf.setTextVisible(False)
-            col.addWidget(self.bar_conf)
+            lay.addWidget(self.bar_conf)
             self.lbl_action = QLabel("Arm action: -")
-            col.addWidget(self.lbl_action)
-            row.addLayout(col, 1)
-            lay.addLayout(row)
+            self.lbl_action.setWordWrap(True)
+            lay.addWidget(self.lbl_action)
             self.lbl_diagnostics = QLabel("Signal: WAITING | Calibration: NOT VALID | Packet loss: n/a")
             self.lbl_diagnostics.setWordWrap(True)
-            self.lbl_diagnostics.setAlignment(Qt.AlignCenter)
-            self.lbl_diagnostics.setStyleSheet(f"color: {THEME_COLORS['muted']};")
+            set_role(self.lbl_diagnostics, "hint")
             lay.addWidget(self.lbl_diagnostics)
             self.btn_control = QPushButton("ENABLE ARM CONTROL")
             self.btn_control.setCheckable(True)
             self.btn_control.setEnabled(False)
-            self.btn_control.setStyleSheet("background-color: #2e7d32; font-size: 16px; padding: 10px;")
+            set_role(self.btn_control, "success", size="lg")
+            self.btn_control.setCursor(Qt.PointingHandCursor)
             self.btn_control.toggled.connect(self.toggle_arm_control)
             lay.addWidget(self.btn_control)
             self.lbl_status = QLabel("Status: Idle")
-            self.lbl_status.setAlignment(Qt.AlignCenter)
-            self.lbl_status.setStyleSheet(f"color: {THEME_COLORS['muted']};")
+            self.lbl_status.setWordWrap(True)
+            set_role(self.lbl_status, "muted")
             lay.addWidget(self.lbl_status)
             row = QHBoxLayout()
             self.btn_emg = QPushButton("Show EMG signals")
@@ -6069,16 +6067,17 @@ if HAS_QT:
             self.btn_emg.setToolTip("Open a large window with the live signal of every EMG channel")
             self.btn_emg.toggled.connect(self.toggle_emg_window)
             row.addWidget(self.btn_emg)
-            self.lbl_stream = QLabel("No stream.")
-            self.lbl_stream.setStyleSheet(f"color: {THEME_COLORS['muted']};")
-            row.addWidget(self.lbl_stream, 1)
+            row.addStretch(1)
             lay.addLayout(row)
-            middle.addWidget(g)
+            self.lbl_stream = QLabel("No stream.")
+            self.lbl_stream.setWordWrap(True)
+            set_role(self.lbl_stream, "hint")
+            lay.addWidget(self.lbl_stream)
+            sl.addWidget(g)
 
-            # ============ RIGHT: arm state, commands, jog / test / settings
             g, lay = self._group("Arm State")
             self.lbl_tcp = QLabel("X 0.0   Y 0.0   Z 0.0 mm")
-            self.lbl_tcp.setStyleSheet("font-size: 16px; font-weight: 600;")
+            set_role(self.lbl_tcp, "metric")
             lay.addWidget(self.lbl_tcp)
             self.lbl_joints = QLabel("J1..J5: -")
             self.lbl_joints.setWordWrap(True)
@@ -6092,87 +6091,187 @@ if HAS_QT:
             lay.addWidget(self.lbl_safety)
             self.lbl_loop = QLabel("")
             self.lbl_loop.setWordWrap(True)
-            self.lbl_loop.setStyleSheet(f"color: {THEME_COLORS['muted']};")
+            set_role(self.lbl_loop, "hint")
             lay.addWidget(self.lbl_loop)
+            sl.addWidget(g)
+            sl.addStretch(1)
+            root.addWidget(side, 3)
+            return page
+
+        # ---------------------------------------------------------------- page 2: setup (connect -> model -> calibrate)
+        def _build_page_setup(self) -> QWidget:
+            page, root = self._page_layout()
+            left, right = QVBoxLayout(), QVBoxLayout()
+            for c in (left, right):
+                c.setSpacing(16)
+            root.addLayout(left, 1)
+            root.addLayout(right, 1)
+
+            g, lay = self._group("Step 1 \u00b7 Connect device")
+            self.tabs = QTabWidget()
+            self.tabs.addTab(self._build_wireless_tab(), "Wi-Fi")
+            self.tabs.addTab(self._build_wired_tab(), "Wired USB")
+            lay.addWidget(self.tabs)
+            self.lbl_conn_status = QLabel("Status: Disconnected")
+            self.lbl_conn_status.setAlignment(Qt.AlignCenter)
+            set_role(self.lbl_conn_status, "muted")
+            lay.addWidget(self.lbl_conn_status)
+            left.addWidget(g)
+            left.addStretch(1)
+
+            g, lay = self._group("Step 2 \u00b7 Load pretrained model")
+            row = QHBoxLayout()
+            self.txt_model_path = QLineEdit()
+            self.txt_model_path.setReadOnly(True)
+            self.txt_model_path.setPlaceholderText("rf_realtime_model.joblib")
+            row.addWidget(self.txt_model_path, 1)
+            btn = QPushButton("Browse .joblib")
+            btn.clicked.connect(self.browse_model)
+            row.addWidget(btn)
+            lay.addLayout(row)
+            self.lbl_model_info = QLabel("No model loaded.")
+            self.lbl_model_info.setWordWrap(True)
+            set_role(self.lbl_model_info, "muted")
+            lay.addWidget(self.lbl_model_info)
             right.addWidget(g)
 
-            g, lay = self._group("Arm Commands")
-            self.btn_estop = QPushButton("EMERGENCY STOP   (Esc)")
-            self.btn_estop.setStyleSheet(f"background-color: {THEME_COLORS['special']}; font-size: 16px; padding: 12px;")
-            self.btn_estop.clicked.connect(self.emergency_stop)
-            lay.addWidget(self.btn_estop)
+            g, lay = self._group("Step 3 \u00b7 Calibrate")
+            durations = QHBoxLayout()
+            self.spin_rest_sec, self.spin_flex_sec = QSpinBox(), QSpinBox()
+            for sp, val, lab in ((self.spin_rest_sec, self.cal_rest_seconds, "Rest:"),
+                                 (self.spin_flex_sec, self.cal_flex_seconds, "Flex:")):
+                sp.setRange(CAL_DURATION_MIN_S, CAL_DURATION_MAX_S)
+                sp.setValue(val)
+                sp.setSuffix(" sec")
+                sp.setToolTip(f"How long the {lab[:-1].upper()} phase of the calibration lasts")
+                durations.addWidget(QLabel(lab))
+                durations.addWidget(sp, 1)
+            lay.addLayout(durations)
+            self.btn_calibrate = QPushButton("Calibrate")
+            set_role(self.btn_calibrate, "primary")
+            self.btn_calibrate.setEnabled(False)
+            self.btn_calibrate.clicked.connect(self.start_calibration_sequence)
+            lay.addWidget(self.btn_calibrate)
+            self.lbl_cal_status = QLabel("Connect a device and load a model to calibrate.")
+            self.lbl_cal_status.setWordWrap(True)
+            set_role(self.lbl_cal_status, "muted")
+            lay.addWidget(self.lbl_cal_status)
+            right.addWidget(g)
+            right.addStretch(1)
+            return page
+
+        # ---------------------------------------------------------------- page 3: arm controls
+        def _build_page_controls(self) -> QWidget:
+            page, root = self._page_layout()
+            left, right = QVBoxLayout(), QVBoxLayout()
+            for c in (left, right):
+                c.setSpacing(16)
+            root.addLayout(left, 1)
+            root.addLayout(right, 1)
+
+            g, lay = self._group("Arm commands")
             grid = QGridLayout()
             for i, (text, fn) in enumerate((("Home  (Z)", lambda: self.send(MotionCommand.home(source="dashboard"))),
                                             ("Stop  (Space)", lambda: self.send(MotionCommand.stop(source="dashboard"))),
                                             ("Reset  (X)", lambda: self.send(MotionCommand(RESET, source="dashboard"))),
-                                            ("Pick/place  (P)", self.rt.start_demo),
-                                            ("Open  (O)", lambda: self.send(MotionCommand.gripper("OPEN", source="dashboard"))),
-                                            ("Close  (C)", lambda: self.send(MotionCommand.gripper("CLOSE", source="dashboard"))))):
+                                            ("Pick / place  (P)", self.rt.start_demo),
+                                            ("Open gripper  (O)", lambda: self.send(MotionCommand.gripper("OPEN", source="dashboard"))),
+                                            ("Close gripper  (C)", lambda: self.send(MotionCommand.gripper("CLOSE", source="dashboard"))))):
                 b = QPushButton(text)
                 b.clicked.connect(fn)
                 grid.addWidget(b, i // 2, i % 2)
             lay.addLayout(grid)
-            right.addWidget(g)
+            note = QLabel("The red EMERGENCY STOP button at the top right is always available. Press Reset after a stop.")
+            note.setWordWrap(True)
+            set_role(note, "hint")
+            lay.addWidget(note)
+            left.addWidget(g)
 
-            tabs = QTabWidget()
-            self.tabs_right = tabs
-            # -- keyboard guide
-            w_ = QWidget()
-            kl = QVBoxLayout(w_)
-            kl.setContentsMargins(4, 4, 4, 4)
-            sc = QScrollArea()
-            sc.setWidgetResizable(True)
-            sc.setFrameShape(QFrame.NoFrame)
-            lab = QLabel(key_guide_html(compact=True))
-            lab.setTextFormat(Qt.RichText)
-            lab.setWordWrap(True)
-            lab.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-            sc.setWidget(lab)
-            kl.addWidget(sc, 1)
-            tip = QLabel("Click the window first. Hold ONE movement key at a time. Esc = emergency stop.")
-            tip.setWordWrap(True)
-            tip.setStyleSheet(f"color: {THEME_COLORS['muted']}; font-size: 11px;")
-            kl.addWidget(tip)
-            tabs.addTab(w_, "Keys")
-            # -- manual jog
-            w_ = QWidget()
-            pad = QGridLayout(w_)
+            g, lay = self._group("Jog pad")
+            pad = QGridLayout()
+            pad.setSpacing(8)
             jog = {"Up +Z": ("UP", 0, 1), "Left -X": ("LEFT", 1, 0), "Right +X": ("RIGHT", 1, 2),
                    "Down -Z": ("DOWN", 2, 1), "Fwd +Y": ("FORWARD", 0, 2), "Back -Y": ("BACKWARD", 2, 0)}
             for text, (direction, r, c) in jog.items():
                 b = HoldButton(text, lambda d=direction: self.send(MotionCommand(
                     CARTESIAN, d, speed=self.spin_speed_jog.value() / 1000.0, source="dashboard")),
                     lambda: self.send(MotionCommand.hold(source="dashboard")))
+                b.setMinimumHeight(40)
                 pad.addWidget(b, r, c)
+            lay.addLayout(pad)
+            row = QHBoxLayout()
             self.spin_speed_jog = QSpinBox()
             self.spin_speed_jog.setRange(5, 120)
             self.spin_speed_jog.setValue(60)
             self.spin_speed_jog.setSuffix(" mm/s")
-            pad.addWidget(QLabel("Jog speed:"), 3, 0)
-            pad.addWidget(self.spin_speed_jog, 3, 1, 1, 2)
+            row.addWidget(QLabel("Jog speed:"))
+            row.addWidget(self.spin_speed_jog, 1)
+            lay.addLayout(row)
             note = QLabel("Hold a button to move the gripper (same as the arrow keys and I / K).")
             note.setWordWrap(True)
-            note.setStyleSheet(f"color: {THEME_COLORS['muted']}; font-size: 11px;")
-            pad.addWidget(note, 4, 0, 1, 3)
-            tabs.addTab(w_, "Jog")
-            # -- test without device
-            w_ = QWidget()
-            row = QGridLayout(w_)
+            set_role(note, "hint")
+            lay.addWidget(note)
+            left.addWidget(g)
+            left.addStretch(1)
+
+            g, lay = self._group("Test gestures (no armband needed)")
+            grid = QGridLayout()
             for i, (text, gesture) in enumerate((("Left", "left"), ("Right", "right"), ("Up", "up"),
                                                  ("Down", "down"), ("Fist", "fist_close"), ("Rest", "rest"))):
                 b = QPushButton(text)
                 b.pressed.connect(lambda g_=gesture: self.mock_gesture(g_))
                 b.released.connect(lambda: self.mock_gesture(None))
-                row.addWidget(b, i // 3, i % 3)
+                grid.addWidget(b, i // 3, i % 3)
+            lay.addLayout(grid)
             note = QLabel("Hold a button (or keys 1-5, 0): simulated gestures run through the same smoothing + mapping "
                           "path as the armband.")
             note.setWordWrap(True)
-            note.setStyleSheet(f"color: {THEME_COLORS['muted']}; font-size: 11px;")
-            row.addWidget(note, 2, 0, 1, 3)
-            tabs.addTab(w_, "Test")
-            # -- control settings
-            w_ = QWidget()
-            form = QFormLayout(w_)
+            set_role(note, "hint")
+            lay.addWidget(note)
+            right.addWidget(g)
+
+            g, lay = self._group("Keyboard shortcuts")
+            sc = QScrollArea()
+            sc.setWidgetResizable(True)
+            sc.setFrameShape(QFrame.NoFrame)
+            sc.setMinimumHeight(220)
+            self.lbl_keyguide = QLabel(key_guide_html(compact=True))
+            self.lbl_keyguide.setTextFormat(Qt.RichText)
+            self.lbl_keyguide.setWordWrap(True)
+            self.lbl_keyguide.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+            sc.setWidget(self.lbl_keyguide)
+            lay.addWidget(sc, 1)
+            tip = QLabel("Click the window first. Hold ONE movement key at a time. Esc = emergency stop.")
+            tip.setWordWrap(True)
+            set_role(tip, "hint")
+            lay.addWidget(tip)
+            right.addWidget(g, 1)
+            return page
+
+        # ---------------------------------------------------------------- page 4: mapping & tuning
+        def _build_page_tuning(self) -> QWidget:
+            page, root = self._page_layout()
+            g, lay = self._group("Gesture \u2192 arm action mapping")
+            self.grp_map = g
+            self.lbl_map_title = QLabel("")
+            set_role(self.lbl_map_title, "muted")
+            lay.addWidget(self.lbl_map_title)
+            self.scroll_map = QScrollArea()
+            self.scroll_map.setWidgetResizable(True)
+            self.scroll_map.setMinimumHeight(220)
+            self.map_content = QWidget()
+            self.map_form = QFormLayout(self.map_content)
+            self.map_form.setVerticalSpacing(10)
+            self.scroll_map.setWidget(self.map_content)
+            lay.addWidget(self.scroll_map, 1)
+            self.lbl_map_hint = QLabel("Load a model (Setup page) to see its gestures.")
+            set_role(self.lbl_map_hint, "muted")
+            self.map_form.addRow(self.lbl_map_hint)
+            root.addWidget(g, 5)
+
+            g, lay = self._group("Gesture filtering and speed")
+            form = QFormLayout()
+            form.setVerticalSpacing(10)
             eng = self.bridge.engine
             self.spin_conf = QDoubleSpinBox()
             self.spin_conf.setRange(10.0, 99.9)
@@ -6180,7 +6279,7 @@ if HAS_QT:
             self.spin_conf.setSuffix("%")
             self.spin_conf.valueChanged.connect(lambda v: setattr(self.bridge.engine, "min_confidence", v / 100.0))
             eng.min_confidence = GESTURE_MIN_CONFIDENCE_DEFAULT / 100.0
-            form.addRow("Minimum Confidence:", self.spin_conf)
+            form.addRow("Minimum confidence:", self.spin_conf)
             self.spin_margin = QDoubleSpinBox()
             self.spin_margin.setRange(0.0, 50.0)
             self.spin_margin.setValue(eng.min_margin * 100.0)
@@ -6188,7 +6287,7 @@ if HAS_QT:
             self.spin_margin.setToolTip("Gap required between the top prediction and the runner-up. "
                                         "Raise it if Rest keeps triggering moves.")
             self.spin_margin.valueChanged.connect(lambda v: setattr(self.bridge.engine, "min_margin", v / 100.0))
-            form.addRow("Confidence Margin:", self.spin_margin)
+            form.addRow("Confidence margin:", self.spin_margin)
             self.spin_debounce = QSpinBox()
             self.spin_debounce.setRange(1, 10)
             self.spin_debounce.setValue(eng.consecutive_required)
@@ -6196,28 +6295,131 @@ if HAS_QT:
             self.spin_debounce.setToolTip("Identical predictions in a row needed to START a move. "
                                           "Stopping is always immediate. 1 = fastest, 3+ = fewer false starts.")
             self.spin_debounce.valueChanged.connect(lambda v: setattr(self.bridge.engine, "consecutive_required", v))
-            form.addRow("Debounce Count:", self.spin_debounce)
+            form.addRow("Debounce count:", self.spin_debounce)
             self.spin_speed = QSpinBox()
             self.spin_speed.setRange(5, 120)
             self.spin_speed.setValue(int(round(EMG_SPEED_M_S * 1000)))
             self.spin_speed.setSuffix(" mm/s")
             self.spin_speed.valueChanged.connect(lambda v: setattr(self.bridge, "speed", v / 1000.0))
-            form.addRow("EMG Arm Speed:", self.spin_speed)
+            form.addRow("EMG arm speed:", self.spin_speed)
             self.spin_grip_refr = QDoubleSpinBox()
             self.spin_grip_refr.setRange(0.1, 5.0)
             self.spin_grip_refr.setValue(eng.refractory_s)
             self.spin_grip_refr.setSuffix(" sec")
             self.spin_grip_refr.valueChanged.connect(lambda v: setattr(self.bridge.engine, "refractory_s", v))
-            form.addRow("Gripper Cooldown:", self.spin_grip_refr)
-            tabs.addTab(w_, "Settings")
-            right.addWidget(tabs)
-            right.addStretch(1)
+            form.addRow("Gripper cooldown:", self.spin_grip_refr)
+            lay.addLayout(form)
+            note = QLabel("Raise the confidence or debounce if the arm twitches; lower them if it reacts too slowly.")
+            note.setWordWrap(True)
+            set_role(note, "hint")
+            lay.addWidget(note)
+            lay.addStretch(1)
+            root.addWidget(g, 4)
+            return page
 
-            if not HAS_PYQTGRAPH:
-                self.btn_emg.setEnabled(False)
-                self.btn_emg.setToolTip("pyqtgraph is missing: pip install pyqtgraph")
-            self._apply_tooltips()
-            self.refresh_guidance()
+        # ---------------------------------------------------------------- page 5: settings
+        def _build_page_settings(self) -> QWidget:
+            page, root = self._page_layout()
+            left, right = QVBoxLayout(), QVBoxLayout()
+            for c in (left, right):
+                c.setSpacing(16)
+            root.addLayout(left, 1)
+            root.addLayout(right, 1)
+
+            g, lay = self._group("Appearance")
+            lay.addWidget(QLabel("Theme"))
+            row = QHBoxLayout()
+            self.btn_mode = {}
+            grp = QButtonGroup(self)
+            grp.setExclusive(True)
+            for mode, text in (("dark", "Dark"), ("light", "Light")):
+                b = QPushButton(text)
+                b.setCheckable(True)
+                b.setCursor(Qt.PointingHandCursor)
+                b.clicked.connect(lambda _=False, m=mode: self.set_theme(mode=m))
+                grp.addButton(b)
+                self.btn_mode[mode] = b
+                row.addWidget(b)
+            lay.addLayout(row)
+            lay.addSpacing(6)
+            lay.addWidget(QLabel("Accent colour"))
+            row = QHBoxLayout()
+            self.btn_accent = {}
+            grp = QButtonGroup(self)
+            grp.setExclusive(True)
+            for name in THEME_ACCENTS:
+                b = QPushButton("")
+                b.setProperty("swatch", True)
+                b.setCheckable(True)
+                b.setCursor(Qt.PointingHandCursor)
+                b.setToolTip(name)
+                b.clicked.connect(lambda _=False, n=name: self.set_theme(accent=n))
+                grp.addButton(b)
+                self.btn_accent[name] = b
+                row.addWidget(b)
+            row.addStretch(1)
+            lay.addLayout(row)
+            note = QLabel("Your choice is remembered the next time you start the app.")
+            set_role(note, "hint")
+            lay.addWidget(note)
+            left.addWidget(g)
+
+            g, lay = self._group("3D view")
+            self.chk_frames = QCheckBox("Show link frames (coordinate axes)")
+            self.chk_frames.setChecked(self.view_frames)
+            self.chk_frames.toggled.connect(self.view.set_frames)
+            self.chk_shadows = QCheckBox("Shadows")
+            self.chk_shadows.setChecked(self.view_shadows)
+            self.chk_shadows.toggled.connect(self.view.set_shadows)
+            lay.addWidget(self.chk_frames)
+            lay.addWidget(self.chk_shadows)
+            note = QLabel("Turn shadows off for a faster, cooler 3D view on a fanless laptop.")
+            note.setWordWrap(True)
+            set_role(note, "hint")
+            lay.addWidget(note)
+            left.addWidget(g)
+            left.addStretch(1)
+
+            g, lay = self._group("Help and shortcuts")
+            for text in ("Ctrl+1 \u2026 Ctrl+5   switch page", "F1   open the full help guide",
+                         "F11   full-screen 3D view", "Esc   emergency stop"):
+                l_ = QLabel(text)
+                lay.addWidget(l_)
+            b = QPushButton("Open help guide")
+            b.clicked.connect(self.show_help)
+            lay.addWidget(b)
+            right.addWidget(g)
+            right.addStretch(1)
+            self._update_theme_button()
+            return page
+
+        # ---------------------------------------------------------------- theme
+        def _update_theme_button(self):
+            mode = THEME_STATE["mode"]
+            if hasattr(self, "btn_theme"):
+                self.btn_theme.setText("Switch to light mode" if mode == "dark" else "Switch to dark mode")
+            for m, b in getattr(self, "btn_mode", {}).items():
+                b.setChecked(m == mode)
+            for name, b in getattr(self, "btn_accent", {}).items():
+                col = THEME_ACCENTS[name][0 if mode == "dark" else 1]
+                b.setStyleSheet(f"QPushButton {{ background-color: {col}; }} QPushButton:hover {{ background-color: {col}; }}")
+                b.setChecked(name == THEME_STATE["accent"])
+
+        def toggle_theme_mode(self):
+            self.set_theme(mode="light" if THEME_STATE["mode"] == "dark" else "dark")
+
+        def set_theme(self, mode=None, accent=None):
+            apply_theme(mode or THEME_STATE["mode"], accent or THEME_STATE["accent"])
+            self._settings.setValue("theme_mode", THEME_STATE["mode"])
+            self._settings.setValue("theme_accent", THEME_STATE["accent"])
+            QApplication.instance().setStyleSheet(app_stylesheet(13))
+            self._update_theme_button()
+            self.lbl_keyguide.setText(key_guide_html(compact=True))
+            if self.help_dlg is not None:
+                self.help_dlg.set_content()
+            if self.emg_win is not None:
+                self.emg_win.apply_theme()
+            apply_dark_title_bar(self)
 
         def _build_wireless_tab(self):
             w = QWidget()
@@ -6241,7 +6443,7 @@ if HAS_QT:
             lay.addLayout(row)
             self.lbl_device_info = QLabel("No wireless device discovered yet. Make sure this computer is on the same Wi-Fi as the armband.")
             self.lbl_device_info.setWordWrap(True)
-            self.lbl_device_info.setStyleSheet(f"color: {THEME_COLORS['muted']};")
+            set_role(self.lbl_device_info, "muted")
             lay.addWidget(self.lbl_device_info)
             self.combo_devices.currentIndexChanged.connect(self._refresh_device_info)
             row = QHBoxLayout()
@@ -6400,18 +6602,18 @@ if HAS_QT:
             elif self.bridge.enabled:
                 msg = "Arm control is ON: hold a gesture to move the arm, relax to hold still. Esc = emergency stop."
             elif not self.is_connected and not self.model_loaded:
-                msg = ("Step 1: connect your armband (left panel).   No armband? Use the keyboard (Keys tab) "
-                       "or the 'Test' tab. Press F1 for the full guide.")
+                msg = ("Step 1: open Setup and connect your armband.   No armband? Use the keyboard or Arm Controls > Test gestures. "
+                       "Press F1 for the full guide.")
             elif not self.is_connected:
-                msg = "Step 1: connect your armband (Wireless: Discover, access key, Connect)."
+                msg = "Step 1: connect your armband on the Setup page (Wireless: Discover, access key, Connect)."
             elif not self.model_loaded:
-                msg = "Step 2: load your trained model (Browse .joblib)."
+                msg = "Step 2: on the Setup page, load your trained model (Browse .joblib)."
             elif not self.model_compatible:
                 msg = "The model does not match this device: " + self.model_compatibility_message.splitlines()[0]
             elif not self.is_calibrated:
-                msg = "Step 3: click Calibrate. Relax your arm during REST, then squeeze steadily during FLEX."
+                msg = "Step 3: on the Setup page, click Calibrate. Relax your arm during REST, then squeeze steadily during FLEX."
             else:
-                msg = "Step 4: check the gesture mapping (button in the left panel), then press ENABLE ARM CONTROL."
+                msg = "Step 4: check the gesture mapping (Mapping & Tuning page), then press ENABLE ARM CONTROL on the Dashboard."
             if self.lbl_next.text() != msg:
                 self.lbl_next.setText(msg)
 
@@ -6523,7 +6725,7 @@ if HAS_QT:
 
         def _set_connected_text(self, text):
             self.lbl_conn_status.setText("Status: " + text)
-            self.lbl_conn_status.setStyleSheet(f"color: {THEME_COLORS['accent']};")
+            set_role(self.lbl_conn_status, "ok")
             self._set_pill(self.pill_device, "Device: streaming", self.PILL_OK)
             self.check_ready_state()
 
@@ -6538,7 +6740,7 @@ if HAS_QT:
                 self.keepalive_failures += 1
                 if self.keepalive_failures >= KEEPALIVE_MAX_FAILURES:
                     self.lbl_conn_status.setText("Status: Wireless keepalive lost")
-                    self.lbl_conn_status.setStyleSheet("color: #f57c00;")
+                    set_role(self.lbl_conn_status, "warn")
                     self._set_pill(self.pill_device, "Device: link lost", self.PILL_BAD)
                     self.disable_arm_control("Wireless connection lost")
 
@@ -6572,7 +6774,7 @@ if HAS_QT:
             self.btn_wireless_connect.setText("Connect Wireless")
             self.btn_wireless_connect.setEnabled(True)
             self.lbl_conn_status.setText("Status: Disconnected")
-            self.lbl_conn_status.setStyleSheet(f"color: {THEME_COLORS['muted']};")
+            set_role(self.lbl_conn_status, "muted")
             self._set_pill(self.pill_device, "Device: off", self.PILL_OFF)
             self.check_ready_state()
 
@@ -6655,14 +6857,10 @@ if HAS_QT:
                 self.mapping_combos[cls] = combo
             self._update_map_button()
 
-        def _toggle_mapping(self, on):
-            self.grp_map.setVisible(on)
-            self._update_map_button()
-
         def _update_map_button(self):
             n = len(self.mapping_combos)
-            what = f"{n} gestures" if n else "load a model first"
-            self.btn_map.setText(("Hide" if self.btn_map.isChecked() else "Show / edit") + f" gesture \u2192 arm action mapping  ({what})")
+            self.lbl_map_title.setText(f"Choose what each of the {n} gestures does. Rest should stay on \"Ignore (hold)\"."
+                                       if n else "No model loaded yet: load one on the Setup page.")
 
         def check_ready_state(self):
             if self.model_loaded:
@@ -6898,7 +7096,7 @@ if HAS_QT:
             action = self.bridge.on_prediction(label, conf, margin, quality_good)
             self.update_diagnostics(inference_ms=inference_ms)
             active = action != IGNORE_ACTION
-            self.lbl_prediction.setStyleSheet(self._pred_style(THEME_COLORS['accent'] if active else THEME_COLORS['disabled']))
+            set_role(self.lbl_prediction, "pred", active=bool(active))
             if self.bridge.enabled:
                 self.lbl_action.setText(f"{self._conf_text}  |  Arm action: {action.strip()}" if active else
                                         f"{self._conf_text}  |  holding ({self.bridge.last_decision.lower().replace('_', ' ')})")
@@ -6910,11 +7108,11 @@ if HAS_QT:
             self.bridge.enable(bool(ok))
             if checked and ok:
                 self.btn_control.setText("STOP ARM CONTROL")
-                self.btn_control.setStyleSheet(f"background-color: {THEME_COLORS['special']}; font-size: 16px; padding: 12px;")
+                set_role(self.btn_control, "danger", size="lg")
                 self._set_pill(self.pill_control, "Arm control: ON", self.PILL_OK)
             else:
                 self.btn_control.setText("ENABLE ARM CONTROL")
-                self.btn_control.setStyleSheet("background-color: #2e7d32; font-size: 16px; padding: 12px;")
+                set_role(self.btn_control, "success", size="lg")
                 self._set_pill(self.pill_control, "Arm control: OFF", self.PILL_OFF)
 
         def disable_arm_control(self, reason):
@@ -6932,7 +7130,8 @@ if HAS_QT:
             s = self.rt.controller.snapshot()
             x, y, z = (v * 1000 for v in s.tcp_position)
             self.lbl_tcp.setText(f"X {x:6.1f}   Y {y:6.1f}   Z {z:6.1f} mm")
-            self.lbl_joints.setText("  ".join(f"J{i + 1} {math.degrees(a):6.1f}°" for i, a in enumerate(s.joint_angles)))
+            js = [f"J{i + 1} {math.degrees(a):6.1f}°" for i, a in enumerate(s.joint_angles)]
+            self.lbl_joints.setText("   ".join(js[:3]) + "\n" + "   ".join(js[3:]))
             self.bar_gripper.setValue(int(round(s.gripper_opening * 100)))
             if s.estopped:
                 self.lbl_safety.setText("Safety: EMERGENCY STOP latched")
