@@ -199,3 +199,42 @@ def test_dashboard_calibrates_and_drives_arm(tmp_path, monkeypatch):
     finally:
         win.close()
         rt.stop()
+
+
+# ---------------------------------------------------------------- quick start / instant stop
+def test_default_debounce_starts_on_second_prediction():
+    b, sink = make_bridge()
+    out = feed(b, "Up", 3)
+    assert out[0] == ra.IGNORE_ACTION and out[1:] == ["Move Up    (+Z)"] * 2
+
+
+def test_different_gesture_stops_on_the_same_prediction():
+    b, sink = make_bridge(consecutive_required=2)
+    feed(b, "Up", 4)
+    n = len(sink.cmds)
+    assert b.on_prediction("Left", 0.95, 0.5, True) == ra.IGNORE_ACTION
+    assert sink.cmds[n:] and sink.cmds[n].command_type == ra.HOLD          # stopped at once
+    assert b.on_prediction("Left", 0.95, 0.5, True) == "Move Left  (-X)"   # new gesture after 2
+
+
+def test_single_rest_stops_motion_immediately():
+    b, sink = make_bridge(consecutive_required=2)
+    feed(b, "Left", 4)
+    b.on_prediction("Rest", 0.95, 0.5, True)
+    assert sink.cmds[-1].command_type == ra.HOLD
+
+
+def test_smoother_quick_start_instant_stop():
+    s = ra.GestureSmoother(window=2, confidence_threshold=0.75)
+    out = [s.update(g, c) for g, c in [("left", .9), ("left", .9), ("left", .9), ("rest", .9),
+                                         ("left", .9), ("left", .5), ("left", .9), ("right", .9), ("right", .9)]]
+    assert out == ["rest", "left", "left", "rest", "rest", "rest", "rest", "rest", "right"]
+
+
+def test_single_thread_model_sets_n_jobs():
+    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+    m = make_pipeline(StandardScaler(), RandomForestClassifier(n_estimators=3, n_jobs=-1))
+    ra.single_thread_model(m)
+    assert m.steps[-1][1].n_jobs == 1

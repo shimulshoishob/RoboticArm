@@ -42,7 +42,7 @@ Designed with a clean, decoupled architecture:
 ## ✨ Features & Highlights
 
 * **🎯 EMG Gesture-Driven Control**: Seamlessly translates gesture predictions (`left`, `right`, `up`, `down`, `fist_close`, `rest`) into smooth Cartesian jogging and gripper actuations.
-* **🛡️ Smart Gesture Filtering**: Confidence gating ($P \ge 0.75$) and sliding-window majority voting prevent spurious trigger motions.
+* **🛡️ Quick-Start / Instant-Stop Filtering**: Confidence gating ($P \ge 0.75$); a motion starts after 2 agreeing predictions and stops on the first REST, low-confidence or different one. A loaded model classifies the newest window every 40 ms.
 * **📐 Numerical Inverse Kinematics (Damped Least Squares)**: Fast (sub-millisecond) limit-aware IK with posture constraints and automatic singularity recovery.
 * **⚡ One Window, One File**: `main.py` holds the whole system. The real-time control loop (planner, IK, safety, MuJoCo physics) runs on its own thread, and the 3D view is rendered off-screen into the dashboard window, so no extra process or `mjpython` is needed.
 * **🛡️ Active Safety Layers**: Capsule-plane self-collision avoidance, workspace envelope clamping, torque overload monitoring, and latching emergency stop (`ESC`).
@@ -209,7 +209,7 @@ Press **P** in the window for the pick-and-place demo.
 | `--view-mpix` | Float | `0.70` | Max 3D render size in megapixels |
 | `--control-hz` | Float | `120` | Control + physics loop rate (Hz) |
 | `--threshold` | Float (0.0–1.0) | `0.75` | Minimum confidence to accept an EMG gesture |
-| `--window` | Integer | `5` | Sliding window for majority-vote smoothing |
+| `--window` | Integer | `2` | Agreeing predictions in a row needed to **start** a motion; stopping is immediate |
 | `--no-log` | *flag* | `False` | Do not write `logs/session_NNN.csv` |
 | `--log-dir` | Path | `./logs` | Where session logs go |
 | `--export-urdf` / `--export-mjcf` | Path | – | Write the generated model and exit |
@@ -287,7 +287,7 @@ The simulator employs a multi-tiered, thread-safe pipeline designed for high res
                             │ Raw Gesture + Confidence
                             ▼
  ┌────────────────────────────────────────────────────────┐
- │  EMG Controller (Confidence Gate ≥ 0.75 + 5-Sample MV)  │
+ │  EMG Gate (conf ≥ 0.75, 2 to start, 1 to stop)         │
  └──────────────────────────┬─────────────────────────────┘
                             │ MotionCommand (Thread-safe Queue)
                             ▼

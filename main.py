@@ -555,9 +555,10 @@ GESTURES = ("left", "right", "up", "down", "fist_close", "rest")
 # Predictions below this confidence are replaced by REST before smoothing.
 EMG_CONFIDENCE_THRESHOLD = 0.75
 
-# Sliding-window majority vote.
-SMOOTHING_WINDOW = 5            # number of recent predictions considered
-SMOOTHING_MIN_AGREEMENT = 0.6   # fraction of the window the winner needs, else REST
+# Quick start, instant stop: a motion starts after this many AGREEING confident predictions in a row;
+# a single REST / low-confidence / different prediction stops it at once (no majority vote to wait out).
+SMOOTHING_WINDOW = 2            # agreeing predictions needed to START a motion (1 = no debounce)
+SMOOTHING_MIN_AGREEMENT = 1.0   # kept for API compatibility; agreement must be unanimous (consecutive)
 
 # Cartesian jog performed while a direction gesture is held.
 EMG_SPEED_M_S = 0.040           # 40 mm/s
@@ -2907,13 +2908,14 @@ def normalize_gesture(name: str) -> str:
 
 
 class GestureSmoother:
-    """Confidence gate + sliding-window majority vote.
+    """Confidence gate + quick-start / instant-stop debounce.
 
-    * prediction with confidence < threshold  -> counted as REST
-    * winner needs at least ceil(min_agreement * window) votes of the last ``window`` samples,
-      otherwise the output is REST (so LEFT,RIGHT,LEFT,REST,RIGHT stays REST).
-    Until ``window`` samples have arrived the missing slots count as "no vote", so a single
-    sample can never start a motion.
+    * prediction with confidence < threshold  -> REST
+    * a motion gesture is output only after ``window`` consecutive identical confident predictions
+      (so one stray prediction can never start a motion when window >= 2)
+    * anything else - REST, low confidence, or a DIFFERENT gesture - returns REST immediately,
+      so the arm stops on the very next prediction instead of waiting for a vote to swing.
+    ``min_agreement`` is accepted for backwards compatibility and ignored.
     """
 
     def __init__(self, window: int = SMOOTHING_WINDOW, min_agreement: float = SMOOTHING_MIN_AGREEMENT,
@@ -2923,21 +2925,25 @@ class GestureSmoother:
         self.window = window
         self.min_agreement = min_agreement
         self.threshold = confidence_threshold
-        self.needed = max(1, math.ceil(min_agreement * window - 1e-9))
-        self._buf: deque = deque(maxlen=window)
+        self.needed = window
+        self._candidate = "rest"
+        self._count = 0
 
     def update(self, gesture: str, confidence: float = 1.0) -> str:
         g = normalize_gesture(gesture)
         if confidence is None or confidence < self.threshold:
             g = "rest"
-        self._buf.append(g)
-        counts = Counter(self._buf)
-        recency = {v: i for i, v in enumerate(self._buf)}          # later index = more recent
-        best, n = max(counts.items(), key=lambda kv: (kv[1], recency[kv[0]]))
-        return best if n >= self.needed else "rest"
+        if g == "rest":                                    # instant stop
+            self._candidate, self._count = "rest", 0
+            return "rest"
+        if g != self._candidate:                           # new gesture: stop now, start counting
+            self._candidate, self._count = g, 1
+        else:
+            self._count += 1
+        return g if self._count >= self.needed else "rest"
 
     def reset(self) -> None:
-        self._buf.clear()
+        self._candidate, self._count = "rest", 0
 
 
 class GestureMapper:
@@ -3737,9 +3743,39 @@ class Decision:
     click_triggered: bool = False
 
 
+def single_thread_model(model) -> None:
+    """Force n_jobs=1 on a (pipeline of) scikit-learn estimator(s).
+
+    For ONE window at a time, a forest with n_jobs=-1 spends milliseconds starting and joining
+    worker threads for microseconds of work; single-threaded prediction is faster and cooler.
+    """
+    seen = set()
+    stack = [model]
+    while stack:
+        m = stack.pop()
+        if m is None or id(m) in seen:
+            continue
+        seen.add(id(m))
+        if hasattr(m, "n_jobs"):
+            try:
+                m.n_jobs = 1
+            except Exception:
+                pass
+        for _, step in getattr(m, "steps", []) or []:   # sklearn Pipeline
+            stack.append(step)
+        for attr in ("estimator", "base_estimator", "final_estimator_"):
+            stack.append(getattr(m, attr, None))
+
+
 class GestureDecisionEngine:
-    """Temporal gate: actions require sustained, confident, quality-approved labels."""
-    def __init__(self, *, vote_windows: int = 5, consecutive_required: int = 3,
+    """Temporal gate, quick start / instant stop.
+
+    A gesture becomes active after ``consecutive_required`` identical, confident, quality-approved
+    predictions in a row. Any invalid prediction (REST, low confidence/margin, bad signal) or a
+    DIFFERENT label stops the action on that same prediction. There is no majority vote on top:
+    stacking a vote and a debounce only added latency. ``history`` is kept for diagnostics only.
+    """
+    def __init__(self, *, vote_windows: int = 5, consecutive_required: int = SMOOTHING_WINDOW,
                  min_confidence: float = .65, min_margin: float = .10, refractory_s: float = .8):
         self.history = deque(maxlen=vote_windows); self.consecutive_required = consecutive_required
         self.min_confidence, self.min_margin, self.refractory_s = min_confidence, min_margin, refractory_s
@@ -3754,9 +3790,10 @@ class GestureDecisionEngine:
             self.history.clear(); self.candidate = None; self.candidate_count = 0; self.active = None
             return Decision("REST" if label == "REST" and quality_good else "UNKNOWN", False)
         self.history.append(label)
-        voted = Counter(self.history).most_common(1)[0][0]
+        voted = label                                   # consecutive identical labels, no vote to wait out
         if voted != self.candidate:
             self.candidate, self.candidate_count = voted, 1
+            self.active = None                          # label changed: stop now, re-confirm the new one
         else: self.candidate_count += 1
         if self.candidate_count < self.consecutive_required:
             return Decision("GESTURE_CANDIDATE", False)
@@ -3903,6 +3940,10 @@ BASE_ADAPT_GUARD = 80.0            # Only adapt baseline while signal is near re
 RF_LABEL_SMOOTH_WINDOW = 5         # Majority-vote smoothing window for displayed label.
 GESTURE_MIN_CONFIDENCE_DEFAULT = 65.0
 MAX_INFERENCE_PACKET_GAP = 1        # A larger UDP loss invalidates a window; never classify it.
+INFERENCE_HOP_MS = 40               # Classify the latest window at least every 40 ms (overlapping windows).
+                                    # The training stride only shaped the training set; predicting more often
+                                    # cuts reaction time. The worker always takes the newest window, so a slow
+                                    # model just skips windows instead of building a backlog.
 
 LOG = logging.getLogger("biowave.emg")
 extract_window_features = extract_window_features_legacy      # the ONE feature extractor (matches the trainer)
@@ -5760,7 +5801,7 @@ if HAS_QT:
             self.model_loaded = False
             self.rf_class_names = []
             self.rf_window_samples = 100
-            self.rf_stride_samples = 25
+            self.rf_stride_samples = max(1, round(INFERENCE_HOP_MS * SAMPLE_RATE / 1000))
             self.rf_model_input_channels = WIRELESS_TOTAL_CHANNELS
             self.rf_model_sample_rate = SAMPLE_RATE
             self.rf_preprocessing_version = LEGACY_PREPROCESSING_VERSION
@@ -6152,6 +6193,8 @@ if HAS_QT:
             self.spin_debounce.setRange(1, 10)
             self.spin_debounce.setValue(eng.consecutive_required)
             self.spin_debounce.setSuffix(" frames")
+            self.spin_debounce.setToolTip("Identical predictions in a row needed to START a move. "
+                                          "Stopping is always immediate. 1 = fastest, 3+ = fewer false starts.")
             self.spin_debounce.valueChanged.connect(lambda v: setattr(self.bridge.engine, "consecutive_required", v))
             form.addRow("Debounce Count:", self.spin_debounce)
             self.spin_speed = QSpinBox()
@@ -6563,7 +6606,9 @@ if HAS_QT:
                 if not names and hasattr(model, "classes_"):
                     names = [str(x) for x in model.classes_]
                 self.rf_window_samples = int(max(8, artifact.get("window_samples", 100)))
-                self.rf_stride_samples = int(max(1, artifact.get("stride_samples", self.rf_window_samples)))
+                trained_stride = int(max(1, artifact.get("stride_samples", self.rf_window_samples)))
+                self.rf_stride_samples = max(1, min(trained_stride, round(INFERENCE_HOP_MS * SAMPLE_RATE / 1000)))
+                single_thread_model(model)
                 self.rf_model_input_channels = int(max(1, artifact.get("input_channels", self.num_channels)))
                 self.rf_model_sample_rate = int(artifact.get("sample_rate", SAMPLE_RATE))
                 self.rf_class_names = [str(x) for x in names]
@@ -6989,7 +7034,8 @@ def parse_args(argv=None):
     ap.add_argument("--view-mpix", type=float, default=0.70,
                     help="max 3D render size in megapixels (lower = cooler on a fanless Air, default %(default).2f)")
     ap.add_argument("--threshold", type=float, default=EMG_CONFIDENCE_THRESHOLD)
-    ap.add_argument("--window", type=int, default=SMOOTHING_WINDOW)
+    ap.add_argument("--window", type=int, default=SMOOTHING_WINDOW,
+                    help="agreeing predictions in a row needed to START a motion (stopping is immediate)")
     ap.add_argument("--no-dashboard", action="store_true",
                     help="console only: no window, no 3D view (use with --duration or Ctrl-C)")
     ap.add_argument("--model", metavar="JOBLIB", help="pre-load this trained RF model in the dashboard")
